@@ -1,0 +1,74 @@
+<template>
+  <!-- 로그인 화면 -->
+  <LoginScreen v-if="!auth.isLoggedIn" />
+
+  <!-- 메인 앱 -->
+  <div v-else class="app-layout">
+    <!-- 사이드바 -->
+    <Sidebar @open-settings="showSettings = true" />
+
+    <!-- 에디터 + 상태바 -->
+    <div class="main-area">
+      <Editor />
+      <StatusBar
+        :charCount="charCount"
+        :charCountNoSpace="charCountNoSpace"
+      />
+    </div>
+  </div>
+
+  <!-- 설정 모달 -->
+  <SettingsModal v-if="showSettings" @close="showSettings = false" />
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { useAuthStore } from './stores/auth'
+import { useDriveStore } from './stores/drive'
+import { useEditorStore } from './stores/editor'
+import LoginScreen from './components/LoginScreen.vue'
+import Sidebar from './components/Sidebar.vue'
+import Editor from './components/Editor.vue'
+import StatusBar from './components/StatusBar.vue'
+import SettingsModal from './components/SettingsModal.vue'
+
+const auth = useAuthStore()
+const drive = useDriveStore()
+const editor = useEditorStore()
+const showSettings = ref(false)
+
+// 글자 수 계산
+const charCount = computed(() => {
+  const text = editor.content.replace(/<[^>]*>/g, '')
+  return text.length
+})
+const charCountNoSpace = computed(() => {
+  const text = editor.content.replace(/<[^>]*>/g, '').replace(/\s/g, '')
+  return text.length
+})
+
+// 로그인 후 Drive 파일 목록 자동 로드
+import { watch } from 'vue'
+watch(() => auth.isLoggedIn, async (loggedIn) => {
+  if (loggedIn) {
+    await drive.listNovels()
+  }
+})
+</script>
+
+<style scoped>
+.app-layout {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg-base);
+}
+.main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+</style>
