@@ -31,6 +31,9 @@
   --shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
   --transition: 0.2s ease;
+  /* 에디터 폰트 설정 (settings.js에서 동적 변경) */
+  --font-family-prose: 'Noto Serif KR', serif;
+  --font-size-ratio: 100;
 }
 
 html,
@@ -248,8 +251,8 @@ body {
 .ProseMirror {
   outline: none;
   min-height: 100%;
-  font-family: 'Noto Serif KR', 'Noto Sans KR', serif;
-  font-size: 17px;
+  font-family: var(--font-family-prose);
+  font-size: calc(17px * var(--font-size-ratio) / 100);
   line-height: 2;
   color: var(--text-primary);
   caret-color: var(--accent);

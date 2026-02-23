@@ -1,5 +1,5 @@
 <template>
-  <aside class="sidebar" :class="{ collapsed: editor.isFocusMode }">
+  <aside class="sidebar" :class="{ collapsed: editor.isFocusMode, 'is-loading': drive.isLoading || drive.isLoadingFiles }">
     <!-- Header -->
     <div class="sidebar-header">
       <div class="sidebar-title">
@@ -10,7 +10,7 @@
         <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles" title="새로고침">
           <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">↻</span>
         </button>
-        <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기">＋</button>
+        <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기" :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
       </div>
     </div>
 
@@ -365,6 +365,14 @@ function doLogout() {
   position: relative;
 }
 .sidebar.collapsed { width: 0; min-width: 0; opacity: 0; pointer-events: none; }
+
+.sidebar.is-loading .novel-selector,
+.sidebar.is-loading .sidebar-files,
+.sidebar.is-loading .sidebar-nav,
+.sidebar.is-loading .chapter-header button {
+  pointer-events: none;
+  opacity: 0.6;
+}
 
 .sidebar-header {
   display: flex;

@@ -26,6 +26,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from './stores/auth'
 import { useDriveStore } from './stores/drive'
 import { useEditorStore } from './stores/editor'
+import { useSettingsStore } from './stores/settings'
 import LoginScreen from './components/LoginScreen.vue'
 import Sidebar from './components/Sidebar.vue'
 import Editor from './components/Editor.vue'
@@ -35,7 +36,11 @@ import SettingsModal from './components/SettingsModal.vue'
 const auth = useAuthStore()
 const drive = useDriveStore()
 const editor = useEditorStore()
+const settings = useSettingsStore()
 const showSettings = ref(false)
+
+// 앱 시작 시 저장된 설정 복원
+onMounted(() => settings.applyAll())
 
 // 글자 수 계산
 const charCount = computed(() => {

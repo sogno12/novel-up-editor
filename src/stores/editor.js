@@ -37,6 +37,7 @@ export const useEditorStore = defineStore('editor', () => {
     const isDirty = ref(false)
     const saveStatus = ref('saved') // 'saved' | 'saving' | 'unsaved' | 'error'
     const isFocusMode = ref(false)
+    const isOpeningFile = ref(false) // Flag to prevent initial content load from triggering isDirty
     const lastSaved = ref(null)   // Date 객체
     let autoSaveTimer = null
 
@@ -47,6 +48,7 @@ export const useEditorStore = defineStore('editor', () => {
         if (isDirty.value && currentFile.value) {
             await saveToLocal()
         }
+        isOpeningFile.value = true // Set flag before changing content
         currentFile.value = file
         isDirty.value = false
         saveStatus.value = 'saved'
@@ -66,6 +68,12 @@ export const useEditorStore = defineStore('editor', () => {
                 content.value = ''
             }
         }
+
+        // Reset flag after a short delay to allow Vue to update Editor.vue and fire any initial onUpdate events
+        setTimeout(() => {
+            isOpeningFile.value = false
+        }, 50)
+
         _startAutoSave()
     }
 
@@ -119,7 +127,7 @@ export const useEditorStore = defineStore('editor', () => {
     }
 
     return {
-        currentFile, content, isDirty, saveStatus, isFocusMode, lastSaved,
+        currentFile, content, isDirty, saveStatus, isFocusMode, isOpeningFile, lastSaved,
         openFile, updateContent, saveToDrive, toggleFocusMode, discardDraft
     }
 })

@@ -6,6 +6,29 @@
         <button class="btn-icon" @click="emit('close')">✕</button>
       </div>
 
+      <!-- 화면 설정 -->
+      <div class="settings-section">
+        <label class="settings-label">화면 설정</label>
+        
+        <div class="setting-item">
+          <span class="setting-name">테마</span>
+          <select v-model="settings.theme" @change="settings.setTheme($event.target.value)" class="input select">
+            <option value="dark">다크</option>
+            <option value="light">라이트</option>
+            <option value="sepia">세피아</option>
+            <option value="custom">사용자 지정</option>
+          </select>
+        </div>
+
+        <div v-if="settings.theme === 'custom'" class="custom-colors">
+          <div class="color-item" v-for="(val, key) in settings.customColors" :key="key">
+            <span>{{ key.replace('--', '') }}</span>
+            <input type="color" :value="val" @input="settings.setCustomColor(key, $event.target.value)" class="color-picker" />
+          </div>
+        </div>
+
+      </div>
+
       <!-- Drive 폴더 -->
       <div class="settings-section">
         <label class="settings-label">Google Drive 폴더명</label>
@@ -75,7 +98,10 @@
 <script setup>
 import { computed } from 'vue'
 import { useDriveStore } from '../stores/drive'
+import { useSettingsStore } from '../stores/settings'
+
 const drive = useDriveStore()
+const settings = useSettingsStore()
 const emit = defineEmits(['close'])
 const folderName = computed(() => import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp')
 const autosaveEnabled = computed(() => import.meta.env.VITE_AUTOSAVE_ENABLED !== 'false')
@@ -143,4 +169,53 @@ kbd {
   font-size: 11px;
   font-family: monospace;
 }
+
+/* 화면 설정 스타일 */
+.setting-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  gap: 12px;
+}
+.setting-item:last-child { margin-bottom: 0; }
+.setting-name { font-size: 13px; color: var(--text-primary); font-weight: 500; min-width: 100px; }
+
+.select {
+  padding: 6px 10px;
+  height: auto;
+}
+
+.custom-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0 20px;
+  padding: 12px;
+  background: var(--bg-base);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+}
+
+.color-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.color-picker {
+  -webkit-appearance: none;
+  border: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  padding: 0;
+  background: transparent;
+}
+.color-picker::-webkit-color-swatch-wrapper { padding: 0; }
+.color-picker::-webkit-color-swatch { border: 1px solid var(--border); border-radius: 4px; }
 </style>
