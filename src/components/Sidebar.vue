@@ -89,8 +89,8 @@
 
     <!-- 이전/다음 편 네비게이션 -->
     <div class="sidebar-nav" v-if="editor.currentFile && drive.files.length > 1">
-      <button class="btn btn-ghost nav-btn" @click="prevEpisode" :disabled="currentIdx <= 0">← 이전 편</button>
-      <button class="btn btn-ghost nav-btn" @click="nextEpisode" :disabled="currentIdx >= drive.files.length - 1">다음 편 →</button>
+      <button class="btn btn-ghost nav-btn" @click="prevEpisode" :disabled="currentIdx <= 0 || isLocked">← 이전 편</button>
+      <button class="btn btn-ghost nav-btn" @click="nextEpisode" :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
     </div>
 
     <!-- 하단 유저 바 -->
@@ -184,25 +184,7 @@
     </div>
   </div>
 
-  <!-- 미저장 변경사항 확인 모달 -->
-  <div class="modal-backdrop" v-if="pendingFile" @click.self="pendingFile = null">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">⚠️ 미저장 변경사항</span>
-        <button class="btn-icon" @click="pendingFile = null">✕</button>
-      </div>
-      <p style="color:var(--text-secondary);line-height:1.8">
-        <strong style="color:var(--text-primary)">{{ displayName(editor.currentFile?.name || '') }}</strong>에
-        저장되지 않은 변경사항이 있습니다.<br/>
-        어떻게 할까요?
-      </p>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="pendingFile = null">취소</button>
-        <button class="btn btn-ghost" @click="switchWithoutSave" style="color:var(--warning)">저장 안 하고 이동</button>
-        <button class="btn btn-primary" @click="switchWithSave">저장하고 이동</button>
-      </div>
-    </div>
-  </div>
+
 
   <!-- 로그아웃 확인 -->
   <div class="modal-backdrop" v-if="showLogoutModal" @click.self="showLogoutModal = false">
@@ -233,6 +215,9 @@ const emit = defineEmits(['open-settings'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const editor = useEditorStore()
+
+// 로딩 중이면 조작 잠금
+const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
 
 const showNewNovelModal = ref(false)
 const showNewFileModal = ref(false)
@@ -271,29 +256,10 @@ async function selectNovel(novel) {
   editor.content = ''
 }
 
-const pendingFile = ref(null)  // 미저장 확인 대기 파일
-
 async function handleFileClick(file) {
+  if (isLocked.value) return  // 로딩 중 클릭 차단
   if (editor.currentFile?.id === file.id) return  // 같은 파일 무시
-  if (editor.isDirty) {
-    pendingFile.value = file  // 모달 표시
-  } else {
-    await editor.openFile(file)
-  }
-}
-
-async function switchWithSave() {
-  await editor.saveToDrive()
-  const f = pendingFile.value
-  pendingFile.value = null
-  await editor.openFile(f)
-}
-
-async function switchWithoutSave() {
-  editor.discardDraft()
-  const f = pendingFile.value
-  pendingFile.value = null
-  await editor.openFile(f)
+  await editor.openFile(file)
 }
 
 async function openFile(file) { await handleFileClick(file) }

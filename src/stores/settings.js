@@ -72,18 +72,25 @@ export const useSettingsStore = defineStore('settings', () => {
     const theme = ref(saved.theme || 'dark')
     const fontFamily = ref(saved.fontFamily || 'serif')
     const fontSize = ref(saved.fontSize || 100)
+    const editorWidth = ref(saved.editorWidth || '720px')
     // 커스텀 색상 (theme === 'custom' 일 때 사용)
     const customColors = ref(saved.customColors || {
         '--bg-base': '#0f0f1a',
         '--bg-surface': '#1a1a2e',
-        '--text-primary': '#e8e8f0',
+        '--bg-elevated': '#16213e',
+        '--bg-hover': '#1e2a45',
         '--accent': '#7c6af4',
+        '--accent-soft': '#9d8ff7',
+        '--text-primary': '#e8e8f0',
+        '--text-secondary': '#8888aa',
+        '--border': '#2a2a45',
     })
 
     function applyAll() {
         applyTheme(theme.value)
         applyFont(fontFamily.value)
         applyFontSize(fontSize.value)
+        applyEditorWidth(editorWidth.value)
     }
 
     function applyTheme(t) {
@@ -105,6 +112,10 @@ export const useSettingsStore = defineStore('settings', () => {
 
     function applyFontSize(s) {
         document.documentElement.style.setProperty('--font-size-ratio', s)
+    }
+
+    function applyEditorWidth(w) {
+        document.documentElement.style.setProperty('--editor-max-width', w)
     }
 
     function setTheme(t) {
@@ -131,18 +142,25 @@ export const useSettingsStore = defineStore('settings', () => {
         save()
     }
 
+    function setEditorWidth(w) {
+        editorWidth.value = w
+        applyEditorWidth(w)
+        save()
+    }
+
     function save() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             theme: theme.value,
             fontFamily: fontFamily.value,
             fontSize: fontSize.value,
+            editorWidth: editorWidth.value,
             customColors: customColors.value,
         }))
     }
 
     return {
-        theme, fontFamily, fontSize, customColors,
-        applyAll, setTheme, setFont, setFontSize, setCustomColor,
+        theme, fontFamily, fontSize, customColors, editorWidth,
+        applyAll, setTheme, setFont, setFontSize, setCustomColor, setEditorWidth,
         THEMES: Object.keys(THEMES),
         FONTS: Object.keys(FONTS),
     }

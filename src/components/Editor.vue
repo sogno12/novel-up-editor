@@ -1,5 +1,10 @@
 <template>
-  <div class="editor-wrapper" v-if="editor.currentFile" :class="{ 'is-loading': drive.isLoading || drive.isLoadingFiles }">
+  <div class="editor-wrapper" v-if="editor.currentFile" :class="{ 'is-loading': isLocked }">
+    <!-- 파일 로딩 오버레이 -->
+    <div class="loading-overlay" v-if="editor.isLoadingFile">
+      <span class="spin loading-icon">⟳</span>
+      <span class="loading-text">불러오는 중...</span>
+    </div>
     <!-- Toolbar -->
     <div class="toolbar">
       <button class="btn-icon toolbar-btn" @click="editor.toggleFocusMode()" :title="editor.isFocusMode ? '사이드바 펼치기' : '포커스 모드'">
@@ -9,19 +14,19 @@
       <div class="toolbar-spacer"></div>
 
       <div class="editor-settings">
-        <select :value="settings.fontFamily" @change="settings.setFont($event.target.value)" class="select-font">
+        <select :value="settings.fontFamily" @change="settings.setFont($event.target.value)" class="select-font" :disabled="isLocked">
           <option value="serif">명조</option>
           <option value="sans">고딕</option>
           <option value="nanum">나눔</option>
         </select>
         <div class="font-size-control">
-          <button class="btn-icon size-btn" @click="settings.setFontSize(Math.max(70, Number(settings.fontSize) - 5))" title="글자 작게">A-</button>
+          <button class="btn-icon size-btn" @click="settings.setFontSize(Math.max(70, Number(settings.fontSize) - 5))" title="글자 작게" :disabled="isLocked">A-</button>
           <span class="size-val">{{ settings.fontSize }}%</span>
-          <button class="btn-icon size-btn" @click="settings.setFontSize(Math.min(130, Number(settings.fontSize) + 5))" title="글자 크게">A+</button>
+          <button class="btn-icon size-btn" @click="settings.setFontSize(Math.min(130, Number(settings.fontSize) + 5))" title="글자 크게" :disabled="isLocked">A+</button>
         </div>
       </div>
 
-      <button class="btn btn-primary save-btn" @click="editor.saveToDrive()" :disabled="!editor.isDirty">
+      <button class="btn btn-primary save-btn" @click="editor.saveToDrive()" :disabled="!editor.isDirty || isLocked">
         <span v-if="editor.saveStatus === 'saving'" class="spin">⟳</span>
         <span v-else>💾 저장</span>
       </button>
@@ -44,7 +49,7 @@
 </template>
 
 <script setup>
-import { watch, onBeforeUnmount } from 'vue'
+import { watch, computed, onBeforeUnmount } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import CharacterCount from '@tiptap/extension-character-count'
@@ -56,11 +61,10 @@ const editor = useEditorStore()
 const drive = useDriveStore()
 const settings = useSettingsStore()
 
+const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || editor.isLoadingFile)
+
 const tiptap = useEditor({
-  extensions: [
-    StarterKit,
-    CharacterCount,
-  ],
+  extensions: [StarterKit, CharacterCount],
   content: editor.content,
   editorProps: {
     attributes: {
@@ -69,19 +73,22 @@ const tiptap = useEditor({
     }
   },
   onUpdate({ editor: e }) {
-    if (editor.isOpeningFile) return // Ignore updates caused by initial content setting
     editor.updateContent(e.getText() ? e.getHTML() : '')
   },
 })
 
-// 파일이 바뀌면 에디터 내용 갱신
+// 로딩 상태 변경 시 tiptap editable 동기화
+watch(isLocked, (locked) => {
+  if (tiptap.value) tiptap.value.setEditable(!locked)
+})
+
+// 파일(content)이 바뀌면 tiptap에 반영
+// suppressInput으로 tiptap 내부 변경이 다시 store로 역류하는 것을 방지
 watch(() => editor.content, (val) => {
   if (!tiptap.value) return
-  const current = tiptap.value.getHTML()
-  if (current !== val) {
-    tiptap.value.commands.setContent(val || '', false)
-  }
-}, { immediate: true })
+  if (tiptap.value.getHTML() === val) return
+  tiptap.value.commands.setContent(val || '', false)
+})
 
 function displayName(name) {
   return name.replace(/\.md$/, '')
@@ -98,10 +105,35 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   min-width: 0;
   overflow: hidden;
   transition: opacity var(--transition);
+  position: relative;
 }
 .editor-wrapper.is-loading {
   pointer-events: none;
-  opacity: 0.6;
+  opacity: 0.5;
+}
+
+/* 파일 전환 로딩 오버레이 */
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(0,0,0,0.15);
+  z-index: 10;
+  backdrop-filter: blur(1px);
+}
+.loading-icon {
+  font-size: 32px;
+  color: var(--accent-soft);
+  display: inline-block;
+}
+.loading-text {
+  font-size: 13px;
+  color: var(--accent-soft);
+  font-weight: 500;
 }
 
 .toolbar {
@@ -146,6 +178,7 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   outline: none;
 }
 .select-font:hover { border-color: var(--border); }
+.select-font:disabled { opacity: 0.5; cursor: not-allowed; }
 .font-size-control {
   display: flex;
   align-items: center;
@@ -163,6 +196,7 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   justify-content: center;
 }
 .size-btn:hover { background: var(--bg-hover); border-color: var(--border); }
+.size-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .size-val {
   font-size: 12px;
   color: var(--text-secondary);

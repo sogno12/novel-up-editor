@@ -9,24 +9,86 @@
       <!-- 화면 설정 -->
       <div class="settings-section">
         <label class="settings-label">화면 설정</label>
-        
+
+        <!-- 테마 -->
         <div class="setting-item">
           <span class="setting-name">테마</span>
           <select v-model="settings.theme" @change="settings.setTheme($event.target.value)" class="input select">
-            <option value="dark">다크</option>
-            <option value="light">라이트</option>
-            <option value="sepia">세피아</option>
-            <option value="custom">사용자 지정</option>
+            <option value="dark">🌙 다크</option>
+            <option value="light">☀️ 라이트</option>
+            <option value="sepia">📜 세피아</option>
+            <option value="custom">🎨 사용자 지정</option>
           </select>
         </div>
 
-        <div v-if="settings.theme === 'custom'" class="custom-colors">
-          <div class="color-item" v-for="(val, key) in settings.customColors" :key="key">
-            <span>{{ key.replace('--', '') }}</span>
-            <input type="color" :value="val" @input="settings.setCustomColor(key, $event.target.value)" class="color-picker" />
+        <!-- 폰트 -->
+        <div class="setting-item">
+          <span class="setting-name">폰트</span>
+          <select :value="settings.fontFamily" @change="settings.setFont($event.target.value)" class="input select">
+            <option value="serif">명조 (Noto Serif KR)</option>
+            <option value="sans">고딕 (Noto Sans KR)</option>
+            <option value="nanum">나눔명조</option>
+          </select>
+        </div>
+
+        <!-- 글자 크기 -->
+        <div class="setting-item">
+          <span class="setting-name">글자 크기</span>
+          <div class="font-size-row">
+            <button class="btn-icon size-btn" @click="settings.setFontSize(Math.max(70, Number(settings.fontSize) - 5))">A-</button>
+            <input
+              type="range" min="70" max="130" step="5"
+              :value="settings.fontSize"
+              @input="settings.setFontSize(Number($event.target.value))"
+              class="size-slider"
+            />
+            <button class="btn-icon size-btn" @click="settings.setFontSize(Math.min(130, Number(settings.fontSize) + 5))">A+</button>
+            <span class="size-badge">{{ settings.fontSize }}%</span>
           </div>
         </div>
 
+        <!-- 에디터 너비 -->
+        <div class="setting-item">
+          <span class="setting-name">에디터 너비</span>
+          <select v-model="settings.editorWidth" @change="settings.setEditorWidth($event.target.value)" class="input select">
+            <option value="480px">모바일 (480px)</option>
+            <option value="720px">태블릿 (720px)</option>
+            <option value="960px">데스크탑 (960px)</option>
+            <option value="1200px">와이드 (1200px)</option>
+            <option value="100%">꽉 차게 (100%)</option>
+          </select>
+        </div>
+
+        <!-- 커스텀 색상 편집기 -->
+        <div v-if="settings.theme === 'custom'" class="custom-colors">
+          <div class="custom-colors-header">
+            <span class="custom-colors-title">색상 편집</span>
+            <button class="btn btn-ghost btn-sm" @click="resetCustomColors">↺ 다크 기반 초기화</button>
+          </div>
+          <div class="color-grid">
+            <div class="color-item" v-for="(label, key) in COLOR_LABELS" :key="key">
+              <span class="color-label">{{ label }}</span>
+              <div class="color-inputs">
+                <input
+                  type="color"
+                  :value="settings.customColors[key] || '#000000'"
+                  @input="settings.setCustomColor(key, $event.target.value)"
+                  class="color-picker"
+                  :title="key"
+                />
+                <input
+                  type="text"
+                  :value="settings.customColors[key] || '#000000'"
+                  @change="onHexInput(key, $event.target.value)"
+                  class="hex-input"
+                  maxlength="7"
+                  placeholder="#000000"
+                  spellcheck="false"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Drive 폴더 -->
@@ -106,6 +168,45 @@ const emit = defineEmits(['close'])
 const folderName = computed(() => import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp')
 const autosaveEnabled = computed(() => import.meta.env.VITE_AUTOSAVE_ENABLED !== 'false')
 const autosaveMinutes = computed(() => Number(import.meta.env.VITE_AUTOSAVE_INTERVAL) || 3)
+
+// 커스텀 색상 편집 항목 (변수명 → 한국어 라벨)
+const COLOR_LABELS = {
+  '--bg-base':       '배경 기본색',
+  '--bg-surface':    '사이드바/툴바',
+  '--bg-elevated':   '드롭다운 배경',
+  '--bg-hover':      '호버 배경',
+  '--accent':        '포인트 색',
+  '--accent-soft':   '포인트 연한 색',
+  '--text-primary':  '본문 글자색',
+  '--text-secondary':'보조 글자색',
+  '--border':        '테두리 색',
+}
+
+// hex 직접 입력 처리 (#xxxxxx 검증)
+function onHexInput(key, val) {
+  const hex = val.trim()
+  if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
+    settings.setCustomColor(key, hex)
+  }
+}
+
+// 다크 테마 기반으로 커스텀 색상 초기화
+function resetCustomColors() {
+  for (const key of Object.keys(COLOR_LABELS)) {
+    const darkDefaults = {
+      '--bg-base':       '#0f0f1a',
+      '--bg-surface':    '#1a1a2e',
+      '--bg-elevated':   '#16213e',
+      '--bg-hover':      '#1e2a45',
+      '--accent':        '#7c6af4',
+      '--accent-soft':   '#9d8ff7',
+      '--text-primary':  '#e8e8f0',
+      '--text-secondary':'#8888aa',
+      '--border':        '#2a2a45',
+    }
+    settings.setCustomColor(key, darkDefaults[key])
+  }
+}
 </script>
 
 <style scoped>
@@ -179,43 +280,137 @@ kbd {
   gap: 12px;
 }
 .setting-item:last-child { margin-bottom: 0; }
-.setting-name { font-size: 13px; color: var(--text-primary); font-weight: 500; min-width: 100px; }
+.setting-name { font-size: 13px; color: var(--text-primary); font-weight: 500; min-width: 80px; }
 
 .select {
   padding: 6px 10px;
   height: auto;
+  flex: 1;
 }
 
+/* 글자 크기 슬라이더 */
+.font-size-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+.size-btn {
+  font-size: 11px;
+  padding: 4px;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.size-btn:hover { background: var(--bg-hover); border-color: var(--border); }
+.size-slider {
+  flex: 1;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+.size-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 0 6px var(--accent-glow);
+}
+.size-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-soft);
+  min-width: 38px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* 커스텀 색상 편집기 */
 .custom-colors {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 10px 0 20px;
-  padding: 12px;
+  margin-top: 14px;
+  padding: 14px;
   background: var(--bg-base);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-soft);
 }
-
-.color-item {
+.custom-colors-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 12px;
+}
+.custom-colors-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.btn-sm {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.color-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.color-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.color-label {
   font-size: 12px;
   color: var(--text-secondary);
+  flex: 1;
+  min-width: 90px;
 }
-
+.color-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .color-picker {
+  appearance: none;
   -webkit-appearance: none;
   border: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   overflow: hidden;
   cursor: pointer;
   padding: 0;
   background: transparent;
+  flex-shrink: 0;
 }
 .color-picker::-webkit-color-swatch-wrapper { padding: 0; }
-.color-picker::-webkit-color-swatch { border: 1px solid var(--border); border-radius: 4px; }
+.color-picker::-webkit-color-swatch { border: 1px solid var(--border); border-radius: 5px; }
+
+.hex-input {
+  width: 82px;
+  padding: 4px 7px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: monospace;
+  font-size: 12px;
+  outline: none;
+  transition: border-color var(--transition);
+}
+.hex-input:focus { border-color: var(--accent); }
 </style>

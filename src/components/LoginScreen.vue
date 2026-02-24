@@ -5,8 +5,8 @@
       <div class="bg-orb orb2"></div>
     </div>
     <div class="login-card">
-      <div class="login-icon">✍️</div>
-      <h1 class="login-title">소설 편집기</h1>
+      <img src="../assets/Gemini_Generated_Image_3.png" alt="Logo" class="login-logo">
+      <h1 class="login-title">Novel UP Editor</h1>
       <p class="login-subtitle">Google Drive와 연결하여<br />어디서든 소설을 쓰세요</p>
       <button class="btn btn-primary login-btn" @click="handleLogin" :disabled="auth.isLoading">
         <span v-if="auth.isLoading" class="spin">⟳</span>
@@ -66,7 +66,7 @@ async function handleLogin() { await auth.login() }
   box-shadow: var(--shadow);
   animation: slideUp 0.4s ease;
 }
-.login-icon { font-size: 48px; margin-bottom: 16px; }
+.login-logo { width: 200px; margin-bottom: 16px; }
 .login-title {
   font-size: 28px;
   font-weight: 600;
