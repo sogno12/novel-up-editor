@@ -30,8 +30,45 @@
 
 <script setup>
 import { useAuthStore } from '../stores/auth'
+import { onMounted } from 'vue';
+
 const auth = useAuthStore()
-async function handleLogin() { await auth.login() }
+
+async function handleLogin() { 
+  await auth.login() 
+}
+
+onMounted(() => {
+  // 앱이 켜질 때 URL에 '#'이 포함되어 있는지 확인 (구글이 보낸 토큰 캐치)
+  const hash = window.location.hash;
+  
+  if (hash && hash.includes('access_token')) {
+    // URL에서 access_token 값만 쏙 빼내기
+    const params = new URLSearchParams(hash.substring(1));
+    const accessToken = params.get('access_token');
+    
+    if (accessToken) {
+      console.log('🎉 구글 토큰 획득 성공!', accessToken);
+      
+      // 1. 토큰을 localStorage에 안전하게 저장
+      localStorage.setItem('google_access_token', accessToken);
+      
+      // 2. URL이 지저분해 보이지 않게 토큰 부분을 싹 지워줍니다 (선택 사항)
+      window.history.replaceState({}, document.title, window.location.pathname);
+      
+      // 3. auth 스토어에 토큰 저장하여 로딩 해제 및 로그인 상태로 전환 (App.vue에서 자동 감지)
+      auth.isLoading = false;
+      auth.accessToken = accessToken;
+    }
+  } else {
+    // URL에 토큰이 없다면? 이전에 저장해둔 토큰이 있는지 확인
+    const savedToken = localStorage.getItem('google_access_token');
+    if (savedToken) {
+      console.log('✅ 기존에 저장된 토큰으로 자동 로그인 완료!');
+      auth.accessToken = savedToken;
+    }
+  }
+});
 </script>
 
 <style scoped>

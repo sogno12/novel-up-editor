@@ -151,8 +151,11 @@
       </div>
       <input v-model="newNovelName" class="input" placeholder="소설 제목 (예: 환생소설, 판타지물)" @keyup.enter="createNovel" />
       <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showNewNovelModal = false">취소</button>
-        <button class="btn btn-primary" @click="createNovel" :disabled="!newNovelName.trim()">만들기</button>
+        <button class="btn btn-ghost" @click="showNewNovelModal = false" :disabled="drive.isLoading">취소</button>
+        <button class="btn btn-primary" @click="createNovel" :disabled="!newNovelName.trim() || drive.isLoading">
+          <span v-if="drive.isLoading">생성 중...</span>
+          <span v-else>만들기</span>
+        </button>
       </div>
     </div>
   </div>
@@ -210,8 +213,11 @@
         정말 삭제하시겠습니까?
       </p>
       <div class="modal-footer">
-        <button class="btn btn-ghost" @click="deleteNovelTarget = null">취소</button>
-        <button class="btn btn-danger" @click="doDeleteNovel">완전 삭제</button>
+        <button class="btn btn-ghost" @click="deleteNovelTarget = null" :disabled="!!isDeletingId">취소</button>
+        <button class="btn btn-danger" @click="doDeleteNovel" :disabled="!!isDeletingId">
+          <span v-if="isDeletingId" class="spin">⟳</span>
+          <span v-else>완전 삭제</span>
+        </button>
       </div>
     </div>
   </div>
@@ -338,11 +344,18 @@ async function nextEpisode() {
 
 async function createNovel() {
   if (!newNovelName.value.trim()) return
-  const novel = await drive.createNovel(newNovelName.value.trim())
-  newNovelName.value = ''
-  showNewNovelModal.value = false
-  const created = drive.novels.find(n => n.id === novel.id)
-  if (created) await selectNovel(created)
+  try {
+    drive.isLoading = true
+    const novel = await drive.createNovel(newNovelName.value.trim())
+    newNovelName.value = ''
+    showNewNovelModal.value = false
+    const created = drive.novels.find(n => n.id === novel.id)
+    if (created) await selectNovel(created)
+  } catch (error) {
+    console.error('Error creating novel:', error)
+  } finally {
+    drive.isLoading = false
+  }
 }
 
 async function createFile() {
