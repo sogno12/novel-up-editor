@@ -34,6 +34,7 @@
   /* 에디터 폰트 설정 (settings.js에서 동적 변경) */
   --font-family-prose: 'Noto Serif KR', serif;
   --font-size-ratio: 100;
+  --editor-align: center;
 }
 
 html,

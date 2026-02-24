@@ -78,11 +78,23 @@
         v-for="(file, idx) in drive.files"
         :key="file.id"
         class="file-item"
-        :class="{ active: editor.currentFile?.id === file.id }"
+        :class="{ active: editor.currentFile?.id === file.id, 'is-renaming': renamingId === file.id }"
         @click="handleFileClick(file)"
       >
         <span class="file-episode">{{ idx + 1 }}화</span>
-        <span class="file-name">{{ displayName(file.name) }}</span>
+        <!-- 인라인 파일명 수정 -->
+        <input
+          v-if="renamingId === file.id"
+          :ref="el => { if (el) renameInputRef = el }"
+          v-model="renameDraft"
+          class="file-rename-input"
+          @click.stop
+          @keyup.enter="commitRename(file)"
+          @keyup.esc="cancelRename"
+          @blur="commitRename(file)"
+        />
+        <span v-else class="file-name">{{ displayName(file.name) }}</span>
+        <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
         <button class="btn-icon file-delete" @click.stop="confirmDelete(file)" title="삭제">✕</button>
       </div>
     </div>
@@ -206,7 +218,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useDriveStore } from '../stores/drive'
 import { useEditorStore } from '../stores/editor'
@@ -258,11 +270,38 @@ async function selectNovel(novel) {
 
 async function handleFileClick(file) {
   if (isLocked.value) return  // 로딩 중 클릭 차단
+  if (renamingId.value === file.id) return  // 수정 중인 파일은 클릭 무시
   if (editor.currentFile?.id === file.id) return  // 같은 파일 무시
   await editor.openFile(file)
 }
 
 async function openFile(file) { await handleFileClick(file) }
+
+// ─── 파일명 인라인 수정 ───
+const renamingId = ref(null)
+const renameDraft = ref('')
+let renameInputRef = null
+
+function startRename(file) {
+  if (isLocked.value) return
+  renamingId.value = file.id
+  renameDraft.value = displayName(file.name)
+  nextTick(() => renameInputRef?.select())
+}
+
+async function commitRename(file) {
+  if (renamingId.value !== file.id) return
+  renamingId.value = null
+  const newName = renameDraft.value.trim()
+  if (!newName || newName === displayName(file.name)) return
+  await drive.renameFile(file.id, newName)
+  // 현재 열린 파일이면 editor.currentFile.name도 갱신
+  if (editor.currentFile?.id === file.id) {
+    editor.currentFile = { ...editor.currentFile, name: newName.endsWith('.md') ? newName : newName + '.md' }
+  }
+}
+
+function cancelRename() { renamingId.value = null }
 
 async function refreshAll() { await drive.listNovels() }
 
@@ -479,6 +518,24 @@ function doLogout() {
 .file-delete { opacity: 0; font-size: 11px; color: var(--danger); transition: opacity var(--transition); }
 .file-item:hover .file-delete { opacity: 0.7; }
 .file-delete:hover { opacity: 1 !important; }
+
+.file-rename { opacity: 0; font-size: 12px; color: var(--text-muted); transition: opacity var(--transition); }
+.file-item:hover .file-rename { opacity: 0.6; }
+.file-rename:hover { opacity: 1 !important; color: var(--accent-soft); }
+
+.file-rename-input {
+  flex: 1;
+  background: var(--bg-base);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: var(--text-primary);
+  font-size: 13px;
+  padding: 1px 5px;
+  outline: none;
+  min-width: 0;
+  font-family: inherit;
+}
+
 
 .sidebar-nav {
   display: flex;

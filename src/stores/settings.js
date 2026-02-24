@@ -73,6 +73,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const fontFamily = ref(saved.fontFamily || 'serif')
     const fontSize = ref(saved.fontSize || 100)
     const editorWidth = ref(saved.editorWidth || '720px')
+    const editorAlign = ref(saved.editorAlign || 'center')
     // 커스텀 색상 (theme === 'custom' 일 때 사용)
     const customColors = ref(saved.customColors || {
         '--bg-base': '#0f0f1a',
@@ -91,6 +92,7 @@ export const useSettingsStore = defineStore('settings', () => {
         applyFont(fontFamily.value)
         applyFontSize(fontSize.value)
         applyEditorWidth(editorWidth.value)
+        applyEditorAlign(editorAlign.value)
     }
 
     function applyTheme(t) {
@@ -116,6 +118,10 @@ export const useSettingsStore = defineStore('settings', () => {
 
     function applyEditorWidth(w) {
         document.documentElement.style.setProperty('--editor-max-width', w)
+    }
+
+    function applyEditorAlign(a) {
+        document.documentElement.style.setProperty('--editor-align', a)
     }
 
     function setTheme(t) {
@@ -148,19 +154,26 @@ export const useSettingsStore = defineStore('settings', () => {
         save()
     }
 
+    function setEditorAlign(a) {
+        editorAlign.value = a
+        applyEditorAlign(a)
+        save()
+    }
+
     function save() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             theme: theme.value,
             fontFamily: fontFamily.value,
             fontSize: fontSize.value,
             editorWidth: editorWidth.value,
+            editorAlign: editorAlign.value,
             customColors: customColors.value,
         }))
     }
 
     return {
-        theme, fontFamily, fontSize, customColors, editorWidth,
-        applyAll, setTheme, setFont, setFontSize, setCustomColor, setEditorWidth,
+        theme, fontFamily, fontSize, customColors, editorWidth, editorAlign,
+        applyAll, setTheme, setFont, setFontSize, setCustomColor, setEditorWidth, setEditorAlign,
         THEMES: Object.keys(THEMES),
         FONTS: Object.keys(FONTS),
     }

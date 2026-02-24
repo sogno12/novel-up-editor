@@ -5,15 +5,43 @@
       <span class="spin loading-icon">⟳</span>
       <span class="loading-text">불러오는 중...</span>
     </div>
+
     <!-- Toolbar -->
     <div class="toolbar">
       <button class="btn-icon toolbar-btn" @click="editor.toggleFocusMode()" :title="editor.isFocusMode ? '사이드바 펼치기' : '포커스 모드'">
         {{ editor.isFocusMode ? '⊞' : '⊟' }}
       </button>
-      <span class="toolbar-title">{{ displayName(editor.currentFile.name) }}</span>
+
+      <!-- 파일명: 클릭 시 인라인 수정 -->
+      <template v-if="editingTitle">
+        <input
+          ref="titleInputRef"
+          v-model="titleDraft"
+          class="title-input"
+          @keyup.enter="commitTitle"
+          @keyup.esc="cancelTitle"
+          @blur="commitTitle"
+          :disabled="isLocked"
+        />
+      </template>
+      <span
+        v-else
+        class="toolbar-title"
+        @click="startEditTitle"
+        title="클릭하여 파일명 수정"
+      >{{ displayName(editor.currentFile.name) }}</span>
+
       <div class="toolbar-spacer"></div>
 
       <div class="editor-settings">
+        <!-- 텍스트 정렬 버튼 -->
+        <button
+          class="btn-icon align-btn"
+          @click="cycleAlign"
+          :title="`정렬: ${alignLabel}`"
+          :disabled="isLocked"
+        >{{ alignIcon }}</button>
+
         <select :value="settings.fontFamily" @change="settings.setFont($event.target.value)" class="select-font" :disabled="isLocked">
           <option value="serif">명조</option>
           <option value="sans">고딕</option>
@@ -34,7 +62,7 @@
 
     <!-- Editor Area -->
     <div class="editor-scroll" @keydown.ctrl.s.prevent="editor.saveToDrive()" @keydown.meta.s.prevent="editor.saveToDrive()">
-      <div class="editor-inner">
+      <div class="editor-inner" :class="`align-${settings.editorAlign}`">
         <editor-content :editor="tiptap" class="editor-content" />
       </div>
     </div>
@@ -49,7 +77,7 @@
 </template>
 
 <script setup>
-import { watch, computed, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import CharacterCount from '@tiptap/extension-character-count'
@@ -63,6 +91,46 @@ const settings = useSettingsStore()
 
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || editor.isLoadingFile)
 
+// ─── 파일명 인라인 수정 ───
+const editingTitle = ref(false)
+const titleDraft = ref('')
+const titleInputRef = ref(null)
+
+function startEditTitle() {
+  if (isLocked.value) return
+  titleDraft.value = displayName(editor.currentFile.name)
+  editingTitle.value = true
+  nextTick(() => titleInputRef.value?.select())
+}
+
+async function commitTitle() {
+  if (!editingTitle.value) return
+  editingTitle.value = false
+  const newName = titleDraft.value.trim()
+  if (!newName || newName === displayName(editor.currentFile.name)) return
+  await drive.renameFile(editor.currentFile.id, newName)
+  // currentFile.name도 갱신 (local ref)
+  editor.currentFile = { ...editor.currentFile, name: newName.endsWith('.md') ? newName : newName + '.md' }
+}
+
+function cancelTitle() {
+  editingTitle.value = false
+}
+
+// ─── 텍스트 정렬 순환 ───
+const ALIGNS = ['center', 'left', 'right']
+const ALIGN_ICONS = { center: '≡', left: '🄻', right: '🄹' }
+const ALIGN_LABELS = { center: '중앙', left: '좌측', right: '우측' }
+
+const alignIcon = computed(() => ALIGN_ICONS[settings.editorAlign] || '≡')
+const alignLabel = computed(() => ALIGN_LABELS[settings.editorAlign] || '중앙')
+
+function cycleAlign() {
+  const idx = ALIGNS.indexOf(settings.editorAlign)
+  settings.setEditorAlign(ALIGNS[(idx + 1) % ALIGNS.length])
+}
+
+// ─── Tiptap ───
 const tiptap = useEditor({
   extensions: [StarterKit, CharacterCount],
   content: editor.content,
@@ -77,13 +145,10 @@ const tiptap = useEditor({
   },
 })
 
-// 로딩 상태 변경 시 tiptap editable 동기화
 watch(isLocked, (locked) => {
   if (tiptap.value) tiptap.value.setEditable(!locked)
 })
 
-// 파일(content)이 바뀌면 tiptap에 반영
-// suppressInput으로 tiptap 내부 변경이 다시 store로 역류하는 것을 방지
 watch(() => editor.content, (val) => {
   if (!tiptap.value) return
   if (tiptap.value.getHTML() === val) return
@@ -147,6 +212,8 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   flex-shrink: 0;
 }
 .toolbar-btn { font-size: 18px; }
+
+/* 파일명 표시 / 수정 */
 .toolbar-title {
   font-size: 15px;
   font-weight: 500;
@@ -155,8 +222,28 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 300px;
+  max-width: 280px;
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  transition: background var(--transition);
 }
+.toolbar-title:hover {
+  background: var(--bg-hover);
+}
+.title-input {
+  font-size: 15px;
+  font-weight: 500;
+  font-family: 'Noto Serif KR', serif;
+  color: var(--text-primary);
+  background: var(--bg-base);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  outline: none;
+  width: 240px;
+}
+
 .toolbar-spacer { flex: 1; }
 
 .editor-settings {
@@ -167,6 +254,17 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   padding-right: 12px;
   border-right: 1px solid var(--border);
 }
+
+/* 정렬 버튼 */
+.align-btn {
+  font-size: 16px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .select-font {
   padding: 4px 8px;
   font-size: 12px;
@@ -211,13 +309,16 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   flex: 1;
   overflow-y: auto;
   display: flex;
-  justify-content: center;
 }
 .editor-inner {
   width: 100%;
-  max-width: 720px;
-  padding: 0px 24px 80px;
+  max-width: var(--editor-max-width, 720px);
+  padding: 0 24px 80px;
 }
+/* 정렬 클래스 */
+.editor-inner.align-center { margin: 0 auto; }
+.editor-inner.align-left   { margin-left: 0; margin-right: auto; }
+.editor-inner.align-right  { margin-left: auto; margin-right: 0; }
 
 .editor-content {
   min-height: 60dvh;

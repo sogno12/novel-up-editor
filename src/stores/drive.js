@@ -165,11 +165,25 @@ export const useDriveStore = defineStore('drive', () => {
         }
     }
 
+    async function renameFile(fileId, newName) {
+        if (!newName.trim()) return
+        if (!newName.endsWith('.md')) newName = newName.trim() + '.md'
+        await fetch(`${BASE}/files/${fileId}`, {
+            method: 'PATCH',
+            headers: headers(),
+            body: JSON.stringify({ name: newName }),
+        })
+        // 로컬 배열 즉시 갱신
+        const f = files.value.find(f => f.id === fileId)
+        if (f) f.name = newName
+        files.value = [...files.value].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+    }
+
     return {
         novels, files, rootFolderId, currentNovel,
         isLoading, isLoadingFiles, error,
         listNovels, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
-        updateFile, deleteFile, deleteNovel
+        updateFile, deleteFile, deleteNovel, renameFile
     }
 })
