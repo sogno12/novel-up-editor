@@ -27,6 +27,7 @@ import { useAuthStore } from './stores/auth'
 import { useDriveStore } from './stores/drive'
 import { useEditorStore } from './stores/editor'
 import { useSettingsStore } from './stores/settings'
+import { usePaneStore } from './stores/pane'
 import LoginScreen from './components/LoginScreen.vue'
 import Sidebar from './components/Sidebar.vue'
 import Editor from './components/Editor.vue'
@@ -37,20 +38,19 @@ const auth = useAuthStore()
 const drive = useDriveStore()
 const editor = useEditorStore()
 const settings = useSettingsStore()
+const pane = usePaneStore()
 const showSettings = ref(false)
 
 // 앱 시작 시 저장된 설정 복원
 onMounted(() => settings.applyAll())
 
-// 글자 수 계산
-const charCount = computed(() => {
-  const text = editor.content.replace(/<[^>]*>/g, '')
-  return text.length
+// 글자 수 계산 (활성 패널 기준)
+const activeContent = computed(() => {
+  if (pane.splitEnabled && pane.activePane === 'right') return pane.rightPane.content || ''
+  return pane.leftPane.content || ''
 })
-const charCountNoSpace = computed(() => {
-  const text = editor.content.replace(/<[^>]*>/g, '').replace(/\s/g, '')
-  return text.length
-})
+const charCount = computed(() => activeContent.value.replace(/<[^>]*>/g, '').length)
+const charCountNoSpace = computed(() => activeContent.value.replace(/<[^>]*>/g, '').replace(/\s/g, '').length)
 
 // 로그인 후 Drive 파일 목록 자동 로드
 import { watch } from 'vue'

@@ -62,6 +62,12 @@
     <!-- 구분선 + 화 추가 버튼 -->
     <div class="chapter-header" v-if="drive.currentNovel">
       <span class="chapter-label">화 목록</span>
+      <button
+        class="btn-icon"
+        @click="pane.toggleSplit()"
+        :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'"
+        :class="{ 'split-active': pane.splitEnabled }"
+      >⊞</button>
       <button class="btn-icon" @click="showNewFileModal = true" title="새 화 추가">＋</button>
     </div>
 
@@ -95,7 +101,15 @@
         />
         <span v-else class="file-name">{{ displayName(file.name) }}</span>
         <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
-        <button class="btn-icon file-delete" @click.stop="confirmDelete(file)" title="삭제">✕</button>
+        <button
+          class="btn-icon file-delete"
+          @click.stop="confirmDelete(file)"
+          :disabled="isDeletingId === file.id"
+          title="삭제"
+        >
+          <span v-if="isDeletingId === file.id" class="spin" style="font-size:10px">⟳</span>
+          <span v-else>✕</span>
+        </button>
       </div>
     </div>
 
@@ -153,8 +167,11 @@
       <input v-model="newFileName" class="input" placeholder="파일명 (예: 001_1화, 002_2화-만남)" @keyup.enter="createFile" />
       <p style="font-size:12px;color:var(--text-muted);margin-top:8px">💡 앞에 번호를 붙이면 정렬이 편합니다: <code>001_1화</code></p>
       <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showNewFileModal = false">취소</button>
-        <button class="btn btn-primary" @click="createFile" :disabled="!newFileName.trim()">만들기</button>
+        <button class="btn btn-ghost" @click="showNewFileModal = false" :disabled="isCreating">취소</button>
+        <button class="btn btn-primary" @click="createFile" :disabled="!newFileName.trim() || isCreating">
+          <span v-if="isCreating" class="spin">⟳</span>
+          <span v-else>만들기</span>
+        </button>
       </div>
     </div>
   </div>
@@ -171,8 +188,11 @@
         삭제하면 Google Drive에서도 제거됩니다. 계속할까요?
       </p>
       <div class="modal-footer">
-        <button class="btn btn-ghost" @click="deleteTarget = null">취소</button>
-        <button class="btn btn-danger" @click="doDelete">삭제</button>
+        <button class="btn btn-ghost" @click="deleteTarget = null" :disabled="!!isDeletingId">취소</button>
+        <button class="btn btn-danger" @click="doDelete" :disabled="!!isDeletingId">
+          <span v-if="isDeletingId" class="spin">⟳</span>
+          <span v-else>삭제</span>
+        </button>
       </div>
     </div>
   </div>
@@ -222,14 +242,17 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useDriveStore } from '../stores/drive'
 import { useEditorStore } from '../stores/editor'
+import { usePaneStore } from '../stores/pane'
 
 const emit = defineEmits(['open-settings'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const editor = useEditorStore()
+const pane = usePaneStore()
 
 // 로딩 중이면 조작 잠금
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
+
 
 const showNewNovelModal = ref(false)
 const showNewFileModal = ref(false)
@@ -242,6 +265,8 @@ const deleteTarget = ref(null)
 const deleteNovelTarget = ref(null)
 const dropdownRef = ref(null)
 const userMenuRef = ref(null)
+const isCreating = ref(false)  // 새 파일/소설 생성 중 이중 클릭 방지
+const isDeletingId = ref(null) // 삭제 중인 파일 ID
 
 // 드롭다운 외부 클릭 시 닫기
 function handleOutsideClick(e) {
@@ -269,10 +294,9 @@ async function selectNovel(novel) {
 }
 
 async function handleFileClick(file) {
-  if (isLocked.value) return  // 로딩 중 클릭 차단
-  if (renamingId.value === file.id) return  // 수정 중인 파일은 클릭 무시
-  if (editor.currentFile?.id === file.id) return  // 같은 파일 무시
-  await editor.openFile(file)
+  if (isLocked.value) return
+  if (renamingId.value === file.id) return
+  await pane.openInActive(file)
 }
 
 async function openFile(file) { await handleFileClick(file) }
@@ -322,22 +346,39 @@ async function createNovel() {
 }
 
 async function createFile() {
-  if (!newFileName.value.trim()) return
-  const file = await drive.createFile(newFileName.value.trim())
-  newFileName.value = ''
-  showNewFileModal.value = false
-  const created = drive.files.find(f => f.id === file.id)
-  if (created) await openFile(created)
+  if (!newFileName.value.trim() || isCreating.value) return
+  isCreating.value = true
+  try {
+    const file = await drive.createFile(newFileName.value.trim())
+    newFileName.value = ''
+    showNewFileModal.value = false
+    const created = drive.files.find(f => f.id === file.id)
+    if (created) await openFile(created)
+  } finally {
+    isCreating.value = false
+  }
 }
 
 function confirmDelete(file) { deleteTarget.value = file }
 async function doDelete() {
-  await drive.deleteFile(deleteTarget.value.id)
-  if (editor.currentFile?.id === deleteTarget.value.id) {
-    editor.currentFile = null
-    editor.content = ''
+  const target = deleteTarget.value
+  if (!target || isDeletingId.value) return
+  isDeletingId.value = target.id
+  try {
+    await drive.deleteFile(target.id)
+    // 삭제된 파일이 현재 열린 파일이면 패널 상태 초기화
+    if (pane.leftPane.currentFile?.id === target.id) {
+      pane.leftPane.currentFile = null
+      pane.leftPane.content = ''
+    }
+    if (pane.rightPane.currentFile?.id === target.id) {
+      pane.rightPane.currentFile = null
+      pane.rightPane.content = ''
+    }
+  } finally {
+    isDeletingId.value = null
+    deleteTarget.value = null
   }
-  deleteTarget.value = null
 }
 
 function confirmDeleteNovel(novel) { deleteNovelTarget.value = novel }
@@ -491,6 +532,7 @@ function doLogout() {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
+.split-active { color: var(--accent) !important; }
 
 .sidebar-files { flex: 1; overflow-y: auto; padding: 4px 0; }
 .sidebar-loading, .sidebar-empty {
