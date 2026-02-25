@@ -1,12 +1,12 @@
 <template>
-  <div class="status-bar" v-if="editor.currentFile">
+  <div class="status-bar" v-if="activePane.currentFile">
     <!-- Save status -->
-    <div class="status-item" :class="'status-' + editor.saveStatus">
-      <span v-if="editor.saveStatus === 'saving'" class="spin">⟳</span>
+    <div class="status-item" :class="'status-' + activePane.saveStatus">
+      <span v-if="activePane.saveStatus === 'saving'" class="spin">⟳</span>
       <span class="status-dot" v-else></span>
       {{ statusLabel }}
-      <span v-if="editor.saveStatus === 'saved' && editor.lastSaved" class="save-time">
-        {{ formatTime(editor.lastSaved) }}
+      <span v-if="activePane.saveStatus === 'saved' && activePane.lastSaved" class="save-time">
+        {{ formatTime(activePane.lastSaved) }}
       </span>
     </div>
 
@@ -25,18 +25,23 @@
 
 <script setup>
 import { computed } from 'vue'
-import { useEditorStore } from '../stores/editor'
+import { usePaneStore } from '../stores/pane'
 
-const editor = useEditorStore()
+const pane = usePaneStore()
 
 const props = defineProps({ charCount: Number, charCountNoSpace: Number })
+
+const activePane = computed(() => {
+  if (pane.splitEnabled && pane.activePane === 'right') return pane.rightPane
+  return pane.leftPane
+})
 
 const statusLabel = computed(() => ({
   saved: '저장됨 ✓',
   saving: '저장 중...',
   unsaved: '미저장 변경사항',
   error: '저장 실패 ✗',
-}[editor.saveStatus] || ''))
+}[activePane.value.saveStatus] || ''))
 
 function formatTime(date) {
   if (!date) return ''

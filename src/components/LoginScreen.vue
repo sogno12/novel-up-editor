@@ -31,43 +31,43 @@
 <script setup>
 import { useAuthStore } from '../stores/auth'
 import { onMounted } from 'vue';
+import { listen } from '@tauri-apps/api/event';
 
 const auth = useAuthStore()
 
-async function handleLogin() { 
+// Tauri 데스크탑 환경인지 체크하는 헬퍼 상수
+const isTauri = typeof window !== 'undefined' && window.__TAURI_INTERNALS__ !== undefined;
+
+// 1. 로그인 창 띄우기 (외부 크롬 브라우저 사용)
+async function handleLogin() {
   await auth.login() 
 }
 
-onMounted(() => {
-  // 앱이 켜질 때 URL에 '#'이 포함되어 있는지 확인 (구글이 보낸 토큰 캐치)
-  const hash = window.location.hash;
-  
-  if (hash && hash.includes('access_token')) {
-    // URL에서 access_token 값만 쏙 빼내기
-    const params = new URLSearchParams(hash.substring(1));
+// 2. 토큰 수신 (딥링크 대신 Tauri 내부 이벤트로 받음)
+onMounted(async () => {
+  // 1. 웹 환경(PWA)일 경우에만 구글 Identity Services(GIS) 로그인 준비
+  if (!isTauri) {
+    await auth.initGIS();
+  }
+
+  // 2. Tauri 데스크탑 환경일 경우, Rust 백엔드로부터 토큰을 수신하기 위한 이벤트 리스너 등록
+  else {
+    await listen('oauth_token', (event) => {
+    console.log('🎉 구글 데스크탑 토큰 수신 성공!:', event.payload);
+    
+    // 전달받은 문자열에서 access_token 추출
+    const params = new URLSearchParams(event.payload);
     const accessToken = params.get('access_token');
     
     if (accessToken) {
-      console.log('🎉 구글 토큰 획득 성공!', accessToken);
-      
       // 1. 토큰을 localStorage에 안전하게 저장
       localStorage.setItem('google_access_token', accessToken);
-      
-      // 2. URL이 지저분해 보이지 않게 토큰 부분을 싹 지워줍니다 (선택 사항)
-      window.history.replaceState({}, document.title, window.location.pathname);
-      
-      // 3. auth 스토어에 토큰 저장하여 로딩 해제 및 로그인 상태로 전환 (App.vue에서 자동 감지)
-      auth.isLoading = false;
+      // 2. auth 스토어에 토큰 저장하여 로딩 해제 및 로그인 상태로 전환 (App.vue에서 자동 감지)
       auth.accessToken = accessToken;
+      auth.isLoading = false;
     }
-  } else {
-    // URL에 토큰이 없다면? 이전에 저장해둔 토큰이 있는지 확인
-    const savedToken = localStorage.getItem('google_access_token');
-    if (savedToken) {
-      console.log('✅ 기존에 저장된 토큰으로 자동 로그인 완료!');
-      auth.accessToken = savedToken;
-    }
-  }
+  });
+}
 });
 </script>
 

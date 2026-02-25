@@ -54,11 +54,12 @@ const charCountNoSpace = computed(() => activeContent.value.replace(/<[^>]*>/g, 
 
 // 로그인 후 Drive 파일 목록 자동 로드
 import { watch } from 'vue'
-watch(() => auth.isLoggedIn, async (loggedIn) => {
+watch(() => !auth.isLoading && auth.isLoggedIn, async (loggedIn) => {
   if (loggedIn) {
+    await auth.fetchProfile()
     await drive.listNovels()
   }
-})
+}, { immediate: true })
 </script>
 
 <style scoped>

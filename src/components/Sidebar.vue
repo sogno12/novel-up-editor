@@ -84,7 +84,7 @@
         v-for="(file, idx) in drive.files"
         :key="file.id"
         class="file-item"
-        :class="{ active: editor.currentFile?.id === file.id, 'is-renaming': renamingId === file.id }"
+        :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }"
         @click="handleFileClick(file)"
       >
         <span class="file-episode">{{ idx + 1 }}화</span>
@@ -114,7 +114,7 @@
     </div>
 
     <!-- 이전/다음 편 네비게이션 -->
-    <div class="sidebar-nav" v-if="editor.currentFile && drive.files.length > 1">
+    <div class="sidebar-nav" v-if="activeFile && drive.files.length > 1">
       <button class="btn btn-ghost nav-btn" @click="prevEpisode" :disabled="currentIdx <= 0 || isLocked">← 이전 편</button>
       <button class="btn btn-ghost nav-btn" @click="nextEpisode" :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
     </div>
@@ -259,7 +259,6 @@ const pane = usePaneStore()
 // 로딩 중이면 조작 잠금
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
 
-
 const showNewNovelModal = ref(false)
 const showNewFileModal = ref(false)
 const showLogoutModal = ref(false)
@@ -286,8 +285,13 @@ function handleOutsideClick(e) {
 onMounted(() => document.addEventListener('mousedown', handleOutsideClick))
 onUnmounted(() => document.removeEventListener('mousedown', handleOutsideClick))
 
+const activeFile = computed(() => {
+  if (pane.splitEnabled && pane.activePane === 'right') return pane.rightPane.currentFile
+  return pane.leftPane.currentFile
+})
+
 const currentIdx = computed(() =>
-  drive.files.findIndex(f => f.id === editor.currentFile?.id)
+  drive.files.findIndex(f => f.id === activeFile.value?.id)
 )
 
 function displayName(name) { return name.replace(/\.md$/, '') }
@@ -295,8 +299,10 @@ function displayName(name) { return name.replace(/\.md$/, '') }
 async function selectNovel(novel) {
   showNovelDropdown.value = false
   await drive.selectNovel(novel)
-  editor.currentFile = null
-  editor.content = ''
+  pane.leftPane.currentFile = null
+  pane.leftPane.content = ''
+  pane.rightPane.currentFile = null
+  pane.rightPane.content = ''
 }
 
 async function handleFileClick(file) {
@@ -325,9 +331,13 @@ async function commitRename(file) {
   const newName = renameDraft.value.trim()
   if (!newName || newName === displayName(file.name)) return
   await drive.renameFile(file.id, newName)
-  // 현재 열린 파일이면 editor.currentFile.name도 갱신
-  if (editor.currentFile?.id === file.id) {
-    editor.currentFile = { ...editor.currentFile, name: newName.endsWith('.md') ? newName : newName + '.md' }
+  // 현재 열린 파일이면 패널의 currentFile.name도 갱신
+  const updatedName = newName.endsWith('.md') ? newName : newName + '.md'
+  if (pane.leftPane.currentFile?.id === file.id) {
+    pane.leftPane.currentFile = { ...pane.leftPane.currentFile, name: updatedName }
+  }
+  if (pane.rightPane.currentFile?.id === file.id) {
+    pane.rightPane.currentFile = { ...pane.rightPane.currentFile, name: updatedName }
   }
 }
 
@@ -397,9 +407,14 @@ async function doDelete() {
 function confirmDeleteNovel(novel) { deleteNovelTarget.value = novel }
 async function doDeleteNovel() {
   await drive.deleteNovel(deleteNovelTarget.value.id)
-  editor.currentFile = null
-  editor.content = ''
+  // 열린 파일 패널 상태 초기화
+  pane.leftPane.currentFile = null
+  pane.leftPane.content = ''
+  pane.rightPane.currentFile = null
+  pane.rightPane.content = ''
+  
   deleteNovelTarget.value = null
+  
   // 남은 소설로 자동 전환
   if (drive.novels.length > 0) await selectNovel(drive.novels[0])
 }

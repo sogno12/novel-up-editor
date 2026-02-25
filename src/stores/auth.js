@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-shell';
 
 export const useAuthStore = defineStore('auth', () => {
-    const accessToken = ref(null)
+    const accessToken = ref(localStorage.getItem('google_access_token') || null)
     const userProfile = ref(null)
     const isLoading = ref(false)
     const tokenClient = ref(null)
@@ -32,6 +34,7 @@ export const useAuthStore = defineStore('auth', () => {
             callback: (response) => {
                 if (response.error) { console.error(response); return }
                 accessToken.value = response.access_token
+                localStorage.setItem('google_access_token', response.access_token)
                 isLoading.value = false
                 _fetchProfile()
             },
@@ -42,15 +45,29 @@ export const useAuthStore = defineStore('auth', () => {
     async function login() {
         isLoading.value = true;
 
-        const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID; // 환경 변수에서 가져오기
-        const redirectUri = 'http://localhost:39024'; // 완벽하게 고정하신 포트!
-        const scope = 'https://www.googleapis.com/auth/drive.file'; // 구글 드라이브 파일 권한
+        // Tauri 환경인지 체크하는 헬퍼 상수
+        const isTauri = typeof window !== 'undefined' && window.__TAURI_INTERNALS__ !== undefined;
 
-        // 구글 로그인 페이지 URL 수동 생성 (response_type=token 이 핵심!)
-        const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=token&scope=${encodeURIComponent(scope)}&prompt=consent`;
+        if (isTauri) {
+            // === 데스크탑(Tauri) 전용 로직 ===
+            // 1. Rust 임시 로컬 서버 실행
+            await invoke('start_auth_server');
 
-        // 팝업이 아니라, Tauri 창 전체를 구글 로그인 화면으로 넘겨버립니다.
+            // 2. 환경변수(.env)에서 가져온 값 세팅
+            const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID; // 환경 변수에서 가져오기
+            const redirectUri = import.meta.env.VITE_GOOGLE_REDIRECT_URI // 환경 변수에서 가져오기
+            const scope = 'https://www.googleapis.com/auth/drive.file email profile'; // 구글 드라이브 파일 권한
 
+            // 구글 로그인 페이지 URL 수동 생성 (response_type=token 이 핵심!)
+            const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=token&scope=${encodeURIComponent(scope)}&prompt=consent`;
+
+            // 3. 외부 기본 브라우저 열기
+            await open(oauthUrl)
+        } else {
+            // === 웹(PWA) 전용 로직 ===
+            // Google Identity Services(GIS)를 사용하여 로그인
+            tokenClient.value.requestAccessToken();
+        }
     }
 
     async function _fetchProfile() {
@@ -58,17 +75,27 @@ export const useAuthStore = defineStore('auth', () => {
             const res = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
                 headers: { Authorization: `Bearer ${accessToken.value}` }
             })
+            if (!res.ok) {
+                if (res.status === 401 || res.status === 403) {
+                    console.warn('토큰이 만료되었거나 유효하지 않습니다. 로그아웃 처리합니다.')
+                    logout()
+                }
+                throw new Error(`HTTP error! status: ${res.status}`)
+            }
             userProfile.value = await res.json()
-        } catch (e) { console.error('프로필 조회 실패', e) }
+        } catch (e) {
+            console.error('프로필 조회 실패', e)
+        }
     }
 
     function logout() {
-        if (accessToken.value) {
+        if (accessToken.value && typeof google !== 'undefined' && google.accounts) {
             google.accounts.oauth2.revoke(accessToken.value)
         }
         accessToken.value = null
         userProfile.value = null
+        localStorage.removeItem('google_access_token')
     }
 
-    return { accessToken, userProfile, isLoggedIn, isLoading, login, logout, initGIS }
+    return { accessToken, userProfile, isLoggedIn, isLoading, login, logout, initGIS, fetchProfile: _fetchProfile }
 })

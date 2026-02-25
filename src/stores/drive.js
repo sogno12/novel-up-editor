@@ -24,6 +24,10 @@ export const useDriveStore = defineStore('drive', () => {
         const name = import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp'
         const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
         const res = await fetch(`${BASE}/files?q=${q}&fields=files(id,name)`, { headers: headers() })
+        if (!res.ok) {
+            if (res.status === 401 || res.status === 403) throw new Error(`401 Unauthorized`)
+            throw new Error(`HTTP error! status: ${res.status}`)
+        }
         const data = await res.json()
         if (data.files && data.files.length > 0) {
             rootFolderId.value = data.files[0].id
@@ -65,6 +69,10 @@ export const useDriveStore = defineStore('drive', () => {
                 await selectNovel(novels.value[0])
             }
         } catch (e) {
+            console.error('[Drive] listNovels exception:', e)
+            if (e.message.includes('401') || e.message.includes('403')) {
+                useAuthStore().logout()
+            }
             error.value = e.message
         } finally {
             isLoading.value = false

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>로그인 처리 중...</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            text-align: center;
+            padding-top: 50px;
+        }
+
+        .loader {
+            margin: 20px auto;
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="loader" id="loader"></div>
+    <h2 id="message">앱으로 토큰을 전달하는 중입니다...</h2>
+    <p>이 창이 자동으로 닫히지 않으면 수동으로 닫아주세요.</p>
+
+    <script>
+        // 1. 구글이 리디렉트 해준 URL에서 hash(#) 부분을 가져옵니다.
+        const hash = window.location.hash;
+
+        if (hash && hash.includes('access_token')) {
+            document.getElementById('message').innerText = '로그인 성공! 앱으로 돌아가세요.';
+            document.getElementById('loader').style.display = 'none';
+
+            // 2. 핵심 로직: 데스크탑 앱(novelup://)으로 토큰을 던지며 앱을 깨웁니다!
+            window.location.href = `novelup://auth${hash}`;
+
+            // 3. (선택) 창을 닫으려고 시도합니다. (보안 정책상 안 닫힐 수도 있음)
+            setTimeout(() => { window.close(); }, 3000);
+        } else {
+            document.getElementById('message').innerText = '로그인 실패 또는 취소됨';
+            document.getElementById('loader').style.display = 'none';
+        }
+    </script>
+</body>
+
+</html>

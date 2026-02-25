@@ -33,6 +33,7 @@
         {{ displayName(pane.currentFile.name) }}
         <span v-if="pane.isDirty" class="dirty-dot" title="미저장">●</span>
       </span>
+      <button class="btn-icon file-close-btn" @click.stop="closeFile" title="파일 닫기" :disabled="isLocked">✕</button>
 
       <div class="pane-toolbar-spacer"></div>
 
@@ -144,6 +145,13 @@ async function commitTitle() {
   props.pane.currentFile = { ...props.pane.currentFile, name: newName.endsWith('.md') ? newName : newName + '.md' }
 }
 function cancelTitle() { editingTitle.value = false }
+
+// ─── 파일 닫기 ───
+function closeFile() {
+  if (isLocked.value) return
+  props.pane.currentFile = null
+  props.pane.content = ''
+}
 
 // ─── 정렬 순환 ───
 const ALIGNS = ['center', 'left', 'right']
@@ -272,6 +280,8 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 }
 .pane-title:hover { background: var(--bg-hover); }
 .dirty-dot { color: var(--warning); font-size: 8px; vertical-align: super; margin-left: 2px; }
+.file-close-btn { font-size: 11px; color: var(--text-muted); padding: 4px; margin-left: 2px; flex-shrink: 0; }
+.file-close-btn:hover { color: var(--danger); }
 .title-input {
   font-size: 13px; font-family: 'Noto Serif KR', serif;
   color: var(--text-primary); background: var(--bg-base);
