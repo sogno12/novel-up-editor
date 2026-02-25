@@ -145,6 +145,49 @@ export const useDriveStore = defineStore('drive', () => {
         return folder
     }
 
+    // 로그 파일용: NovelUp_Logs.json (id 반환 또는 생성)
+    async function getOrCreateLogFile() {
+        if (!rootFolderId.value) await findOrCreateRootFolder()
+        const q = encodeURIComponent(`name='NovelUp_Logs.json' and '${rootFolderId.value}' in parents and trashed=false`)
+        const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id)`)
+        const data = await res.json()
+
+        if (data.files && data.files.length > 0) {
+            return data.files[0].id
+        }
+
+        // 새로 생성
+        const meta = { name: 'NovelUp_Logs.json', parents: [rootFolderId.value] }
+        const createRes = await fetchWithAuth(`${BASE}/files`, {
+            method: 'POST',
+            body: JSON.stringify(meta)
+        })
+        const created = await createRes.json()
+
+        // 빈 배열 업로드
+        await updateLogFile(created.id, [])
+        return created.id
+    }
+
+    // 로그 파일 읽기
+    async function readLogFile(fileId) {
+        const res = await fetchWithAuth(`${BASE}/files/${fileId}?alt=media`)
+        if (!res.ok) return []
+        return await res.json()
+    }
+
+    // 로그 파일 덮어쓰기 (JSON)
+    async function updateLogFile(fileId, logs) {
+        const meta = { mimeType: 'application/json' }
+        const form = new FormData()
+        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
+        form.append('file', new Blob([JSON.stringify(logs)], { type: 'application/json' }))
+        await fetchWithAuth(`${UPLOAD_BASE}/files/${fileId}?uploadType=multipart`, {
+            method: 'PATCH',
+            body: form
+        })
+    }
+
     // 새 화(.md 파일) 생성
     async function createFile(name) {
         if (!currentNovel.value) return
@@ -202,6 +245,7 @@ export const useDriveStore = defineStore('drive', () => {
         isLoading, isLoadingFiles, error,
         listNovels, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
-        updateFile, deleteFile, deleteNovel, renameFile
+        updateFile, deleteFile, deleteNovel, renameFile,
+        getOrCreateLogFile, readLogFile, updateLogFile
     }
 })

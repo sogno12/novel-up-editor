@@ -85,6 +85,15 @@
 
       <div class="status-spacer"></div>
 
+      <!-- Draft/Revision Toggle -->
+      <div class="status-item">
+        <button class="mode-toggle-btn" :class="{ 'is-revise': currentSession.writingType === 'revision' }"
+          @click="toggleWritingType" :title="currentSession.writingType === 'draft' ? '현재: 초고 작성 중' : '현재: 퇴고 중'">
+          {{ currentSession.writingType === 'draft' ? '✏️ 초고 모드' : '✂️ 퇴고 모드' }}
+        </button>
+      </div>
+      <div class="status-divider">|</div>
+
       <!-- Character counts -->
       <div class="status-item">
         공백 포함 <strong>{{ charCount.toLocaleString() }}</strong>자
@@ -103,6 +112,7 @@ import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import CharacterCount from '@tiptap/extension-character-count'
 import { useDriveStore } from '../stores/drive'
+import { useLogStore } from '../stores/logStore'
 
 const props = defineProps({
   pane: { type: Object, required: true },
@@ -113,6 +123,7 @@ const props = defineProps({
 const emit = defineEmits(['activate', 'close'])
 
 const drive = useDriveStore()
+const logStore = useLogStore()
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || props.pane.isLoadingFile)
 
 // ─── 파일명 인라인 수정 ───
@@ -223,6 +234,98 @@ const charCount = computed(() => {
 const charCountNoSpace = computed(() => {
   const text = (props.pane.content || '').replace(/<[^>]*>/g, '').replace(/\s/g, '')
   return text.length
+})
+
+// ─── 로그 세션 관리 ───
+const currentSession = ref({
+  openedAt: null,
+  charsBeforeWith: 0,
+  charsBeforeWithout: 0,
+  writingType: 'draft'
+})
+
+function toggleWritingType() {
+  currentSession.value.writingType = currentSession.value.writingType === 'draft' ? 'revision' : 'draft'
+}
+
+function initSession(content) {
+  const text = (content || '').replace(/<[^>]*>/g, '')
+  currentSession.value = {
+    openedAt: Date.now(),
+    charsBeforeWith: text.length,
+    charsBeforeWithout: text.replace(/\s/g, '').length,
+    writingType: currentSession.value.writingType || 'draft'
+  }
+}
+
+// 파일이 불려왔을 때 세션 초기화
+watch(() => props.pane.isLoadingFile, (isLoading) => {
+  if (!isLoading && props.pane.currentFile) {
+    initSession(props.pane.content)
+  }
+})
+
+watch(() => props.pane.currentFile, (newFile, oldFile) => {
+  if (newFile && (!oldFile || newFile.id !== oldFile.id) && !props.pane.isLoadingFile) {
+    nextTick(() => {
+      initSession(props.pane.content)
+    })
+  }
+}, { immediate: true })
+
+// ─── 수정 로그 기록 로직 ───
+function generateAndSaveLog(currentContent, fileInfo) {
+  if (!fileInfo || !currentSession.value.openedAt) return
+
+  const savedAt = Date.now()
+  const countsAfter = {
+    withSpaces: charCount.value,
+    withoutSpaces: charCountNoSpace.value
+  }
+
+  // 변경된 내용이 1글자도 없다면 로그 기록 무시
+  if (currentSession.value.charsBeforeWith === countsAfter.withSpaces &&
+    currentSession.value.charsBeforeWithout === countsAfter.withoutSpaces) {
+    return
+  }
+
+  const diffMs = savedAt - currentSession.value.openedAt
+  const defaultWorkMinutes = Math.round(diffMs / 1000 / 60)
+
+  const logEntry = {
+    logId: savedAt + '-' + Math.random().toString(36).substr(2, 5),
+    novelId: drive.currentNovel?.id || 'unknown',
+    novelName: drive.currentNovel?.name || '알 수 없는 소설',
+    fileId: fileInfo.id,
+    fileName: fileInfo.name,
+    writingType: currentSession.value.writingType,
+    openedAt: new Date(currentSession.value.openedAt).toISOString(),
+    savedAt: new Date(savedAt).toISOString(),
+    workMinutes: defaultWorkMinutes,
+    charsBefore: {
+      withSpaces: currentSession.value.charsBeforeWith,
+      withoutSpaces: currentSession.value.charsBeforeWithout
+    },
+    charsAfter: {
+      withSpaces: countsAfter.withSpaces,
+      withoutSpaces: countsAfter.withoutSpaces
+    }
+  }
+
+  logStore.addLog(logEntry)
+  console.log('📝 새 로그 기록 완료:', logEntry)
+
+  // 다음 저장을 위해 기준점(openedAt, 글자수)을 현재 상태로 리셋
+  currentSession.value.openedAt = savedAt
+  currentSession.value.charsBeforeWith = countsAfter.withSpaces
+  currentSession.value.charsBeforeWithout = countsAfter.withoutSpaces
+}
+
+// 저장이 완료(saving -> saved)되었을 때 로그 생성
+watch(() => props.pane.saveStatus, (newStatus, oldStatus) => {
+  if (newStatus === 'saved' && oldStatus === 'saving') {
+    generateAndSaveLog(props.pane.content, props.pane.currentFile)
+  }
 })
 
 const statusLabel = computed(() => ({
@@ -582,5 +685,30 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 
 .status-error {
   color: var(--danger);
+}
+
+.mode-toggle-btn {
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all var(--transition);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mode-toggle-btn:hover {
+  background: var(--bg-surface);
+  border-color: var(--accent);
+}
+
+.mode-toggle-btn.is-revise {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 </style>

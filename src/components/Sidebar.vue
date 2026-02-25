@@ -1,5 +1,6 @@
 <template>
-  <aside class="sidebar" :class="{ collapsed: editor.isFocusMode, 'is-loading': drive.isLoading || drive.isLoadingFiles }">
+  <aside class="sidebar"
+    :class="{ collapsed: editor.isFocusMode, 'is-loading': drive.isLoading || drive.isLoadingFiles }">
     <!-- Header -->
     <div class="sidebar-header">
       <div class="sidebar-title">
@@ -10,7 +11,8 @@
         <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles" title="새로고침">
           <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">↻</span>
         </button>
-        <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기" :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
+        <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기"
+          :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
       </div>
     </div>
 
@@ -20,8 +22,6 @@
       <button class="btn-icon" style="font-size:11px;padding:3px" @click="drive.error = null">✕</button>
     </div>
 
-
-
     <!-- 소설 선택 드롭다운 -->
     <div class="novel-selector" v-if="drive.novels.length > 0">
       <div class="novel-selector-row">
@@ -30,20 +30,13 @@
           <span class="novel-current-name">{{ drive.currentNovel?.name || '소설 선택' }}</span>
           <span class="novel-arrow">{{ showNovelDropdown ? '▲' : '▼' }}</span>
         </div>
-        <button class="btn-icon novel-delete-btn"
-          v-if="drive.currentNovel"
-          @click.stop="confirmDeleteNovel(drive.currentNovel)"
-          title="이 소설 삭제">✕</button>
+        <button class="btn-icon novel-delete-btn" v-if="drive.currentNovel"
+          @click.stop="confirmDeleteNovel(drive.currentNovel)" title="이 소설 삭제">✕</button>
       </div>
       <!-- 드롭다운 목록 -->
       <div class="novel-dropdown-list" v-if="showNovelDropdown">
-        <div
-          v-for="novel in drive.novels"
-          :key="novel.id"
-          class="novel-option"
-          :class="{ active: drive.currentNovel?.id === novel.id }"
-          @click="selectNovel(novel)"
-        >
+        <div v-for="novel in drive.novels" :key="novel.id" class="novel-option"
+          :class="{ active: drive.currentNovel?.id === novel.id }" @click="selectNovel(novel)">
           <span>📄</span>
           <span>{{ novel.name }}</span>
           <span v-if="drive.currentNovel?.id === novel.id" class="novel-check">✓</span>
@@ -62,12 +55,8 @@
     <!-- 구분선 + 화 추가 버튼 -->
     <div class="chapter-header" v-if="drive.currentNovel">
       <span class="chapter-label">화 목록</span>
-      <button
-        class="btn-icon"
-        @click="pane.toggleSplit()"
-        :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'"
-        :class="{ 'split-active': pane.splitEnabled }"
-      >⊞</button>
+      <button class="btn-icon" @click="pane.toggleSplit()" :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'"
+        :class="{ 'split-active': pane.splitEnabled }">⊞</button>
       <button class="btn-icon" @click="showNewFileModal = true" title="새 화 추가">＋</button>
     </div>
 
@@ -77,36 +66,22 @@
         <span class="spin">⟳</span> 불러오는 중...
       </div>
       <div v-else-if="drive.currentNovel && drive.files.length === 0" class="sidebar-empty">
-        화가 없습니다.<br/>
-        <button class="btn btn-ghost" style="margin-top:12px;font-size:13px" @click="showNewFileModal = true">첫 화 만들기 ＋</button>
+        화가 없습니다.<br />
+        <button class="btn btn-ghost" style="margin-top:12px;font-size:13px" @click="showNewFileModal = true">첫 화 만들기
+          ＋</button>
       </div>
-      <div
-        v-for="(file, idx) in drive.files"
-        :key="file.id"
-        class="file-item"
+      <div v-for="(file, idx) in drive.files" :key="file.id" class="file-item"
         :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }"
-        @click="handleFileClick(file)"
-      >
+        @click="handleFileClick(file)">
         <span class="file-episode">{{ idx + 1 }}화</span>
         <!-- 인라인 파일명 수정 -->
-        <input
-          v-if="renamingId === file.id"
-          :ref="el => { if (el) renameInputRef = el }"
-          v-model="renameDraft"
-          class="file-rename-input"
-          @click.stop
-          @keyup.enter="commitRename(file)"
-          @keyup.esc="cancelRename"
-          @blur="commitRename(file)"
-        />
+        <input v-if="renamingId === file.id" :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft"
+          class="file-rename-input" @click.stop @keyup.enter="commitRename(file)" @keyup.esc="cancelRename"
+          @blur="commitRename(file)" />
         <span v-else class="file-name">{{ displayName(file.name) }}</span>
         <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
-        <button
-          class="btn-icon file-delete"
-          @click.stop="confirmDelete(file)"
-          :disabled="isDeletingId === file.id"
-          title="삭제"
-        >
+        <button class="btn-icon file-delete" @click.stop="confirmDelete(file)" :disabled="isDeletingId === file.id"
+          title="삭제">
           <span v-if="isDeletingId === file.id" class="spin" style="font-size:10px">⟳</span>
           <span v-else>✕</span>
         </button>
@@ -116,13 +91,17 @@
     <!-- 이전/다음 편 네비게이션 -->
     <div class="sidebar-nav" v-if="activeFile && drive.files.length > 1">
       <button class="btn btn-ghost nav-btn" @click="prevEpisode" :disabled="currentIdx <= 0 || isLocked">← 이전 편</button>
-      <button class="btn btn-ghost nav-btn" @click="nextEpisode" :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
+      <button class="btn btn-ghost nav-btn" @click="nextEpisode"
+        :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
     </div>
 
     <!-- 하단 유저 바 -->
     <div class="sidebar-footer" v-if="auth.userProfile">
       <!-- 유저 메뉴 팝업 -->
       <div class="user-menu-popup" v-if="showUserMenu">
+        <button class="user-menu-item" @click="emit('open-logs'); showUserMenu = false">
+          <span>📊</span> 통계/이력
+        </button>
         <button class="user-menu-item" @click="emit('open-settings'); showUserMenu = false">
           <span>⚙</span> 설정
         </button>
@@ -187,7 +166,7 @@
         <button class="btn-icon" @click="deleteTarget = null">✕</button>
       </div>
       <p style="color:var(--text-secondary);line-height:1.7">
-        <strong style="color:var(--text-primary)">{{ displayName(deleteTarget.name) }}</strong>을(를)<br/>
+        <strong style="color:var(--text-primary)">{{ displayName(deleteTarget.name) }}</strong>을(를)<br />
         삭제하면 Google Drive에서도 제거됩니다. 계속할까요?
       </p>
       <div class="modal-footer">
@@ -208,8 +187,8 @@
         <button class="btn-icon" @click="deleteNovelTarget = null">✕</button>
       </div>
       <p style="color:var(--text-secondary);line-height:1.7">
-        <strong style="color:var(--text-primary)">{{ deleteNovelTarget?.name }}</strong> 폴더와<br/>
-        <span style="color:var(--danger)">안에 있는 모든 화 파일이 삭제됩니다.</span><br/>
+        <strong style="color:var(--text-primary)">{{ deleteNovelTarget?.name }}</strong> 폴더와<br />
+        <span style="color:var(--danger)">안에 있는 모든 화 파일이 삭제됩니다.</span><br />
         정말 삭제하시겠습니까?
       </p>
       <div class="modal-footer">
@@ -232,7 +211,7 @@
         <button class="btn-icon" @click="showLogoutModal = false">✕</button>
       </div>
       <p style="color:var(--text-secondary);line-height:1.7">
-        로그아웃 하시겠습니까?<br/>
+        로그아웃 하시겠습니까?<br />
         <span style="font-size:12px;color:var(--text-muted)">저장되지 않은 내용은 로컬에 보관됩니다.</span>
       </p>
       <div class="modal-footer">
@@ -250,7 +229,7 @@ import { useDriveStore } from '../stores/drive'
 import { useEditorStore } from '../stores/editor'
 import { usePaneStore } from '../stores/pane'
 
-const emit = defineEmits(['open-settings'])
+const emit = defineEmits(['open-settings', 'open-logs'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const editor = useEditorStore()
@@ -412,9 +391,9 @@ async function doDeleteNovel() {
   pane.leftPane.content = ''
   pane.rightPane.currentFile = null
   pane.rightPane.content = ''
-  
+
   deleteNovelTarget.value = null
-  
+
   // 남은 소설로 자동 전환
   if (drive.novels.length > 0) await selectNovel(drive.novels[0])
 }
@@ -438,7 +417,13 @@ function doLogout() {
   overflow: hidden;
   position: relative;
 }
-.sidebar.collapsed { width: 0; min-width: 0; opacity: 0; pointer-events: none; }
+
+.sidebar.collapsed {
+  width: 0;
+  min-width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
 
 .sidebar.is-loading .novel-selector,
 .sidebar.is-loading .sidebar-files,
@@ -457,9 +442,21 @@ function doLogout() {
   height: var(--header-h);
   flex-shrink: 0;
 }
-.sidebar-title { display: flex; align-items: center; gap: 8px; }
-.sidebar-icon { font-size: 18px; }
-.sidebar-name { font-weight: 600; font-size: 15px; }
+
+.sidebar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-icon {
+  font-size: 18px;
+}
+
+.sidebar-name {
+  font-weight: 600;
+  font-size: 15px;
+}
 
 .sidebar-user {
   display: flex;
@@ -469,8 +466,21 @@ function doLogout() {
   border-bottom: 1px solid var(--border-soft);
   flex-shrink: 0;
 }
-.user-avatar { width: 26px; height: 26px; border-radius: 50%; }
-.user-name { font-size: 13px; color: var(--text-secondary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.user-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+
+.user-name {
+  font-size: 13px;
+  color: var(--text-secondary);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* ─── 소설 선택 드롭다운 ─── */
 .novel-selector {
@@ -478,12 +488,14 @@ function doLogout() {
   border-bottom: 1px solid var(--border-soft);
   flex-shrink: 0;
 }
+
 .novel-selector-row {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 4px 8px 4px 0;
 }
+
 .novel-dropdown {
   flex: 1;
   display: flex;
@@ -494,8 +506,15 @@ function doLogout() {
   transition: background var(--transition);
   border-radius: var(--radius-sm);
 }
-.novel-dropdown:hover { background: var(--bg-hover); }
-.novel-current-icon { font-size: 14px; }
+
+.novel-dropdown:hover {
+  background: var(--bg-hover);
+}
+
+.novel-current-icon {
+  font-size: 14px;
+}
+
 .novel-current-name {
   flex: 1;
   font-size: 13px;
@@ -505,9 +524,21 @@ function doLogout() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.novel-arrow { font-size: 10px; color: var(--text-muted); }
-.novel-delete-btn { color: var(--danger); opacity: 0.5; font-size: 11px; }
-.novel-delete-btn:hover { opacity: 1; }
+
+.novel-arrow {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.novel-delete-btn {
+  color: var(--danger);
+  opacity: 0.5;
+  font-size: 11px;
+}
+
+.novel-delete-btn:hover {
+  opacity: 1;
+}
 
 .novel-dropdown-list {
   position: absolute;
@@ -523,6 +554,7 @@ function doLogout() {
   overflow-y: auto;
   animation: slideUp 0.15s ease;
 }
+
 .novel-option {
   display: flex;
   align-items: center;
@@ -533,9 +565,21 @@ function doLogout() {
   transition: background var(--transition);
   color: var(--text-secondary);
 }
-.novel-option:hover { background: var(--bg-hover); color: var(--text-primary); }
-.novel-option.active { color: var(--accent-soft); font-weight: 600; }
-.novel-check { margin-left: auto; color: var(--success); }
+
+.novel-option:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.novel-option.active {
+  color: var(--accent-soft);
+  font-weight: 600;
+}
+
+.novel-check {
+  margin-left: auto;
+  color: var(--success);
+}
 
 .sidebar-empty-novels {
   padding: 24px 16px;
@@ -553,6 +597,7 @@ function doLogout() {
   border-bottom: 1px solid var(--border-soft);
   flex-shrink: 0;
 }
+
 .chapter-label {
   font-size: 11px;
   font-weight: 600;
@@ -560,10 +605,19 @@ function doLogout() {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
-.split-active { color: var(--accent) !important; }
 
-.sidebar-files { flex: 1; overflow-y: auto; padding: 4px 0; }
-.sidebar-loading, .sidebar-empty {
+.split-active {
+  color: var(--accent) !important;
+}
+
+.sidebar-files {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.sidebar-loading,
+.sidebar-empty {
   padding: 24px 16px;
   text-align: center;
   color: var(--text-muted);
@@ -580,18 +634,65 @@ function doLogout() {
   transition: background var(--transition);
   position: relative;
 }
-.file-item:hover { background: var(--bg-hover); }
-.file-item.active { background: var(--accent-glow); border-right: 2px solid var(--accent); }
-.file-episode { font-size: 11px; color: var(--accent-soft); font-weight: 600; min-width: 28px; }
-.file-name { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-item.active .file-name { font-weight: 500; }
-.file-delete { opacity: 0; font-size: 11px; color: var(--danger); transition: opacity var(--transition); }
-.file-item:hover .file-delete { opacity: 0.7; }
-.file-delete:hover { opacity: 1 !important; }
 
-.file-rename { opacity: 0; font-size: 12px; color: var(--text-muted); transition: opacity var(--transition); }
-.file-item:hover .file-rename { opacity: 0.6; }
-.file-rename:hover { opacity: 1 !important; color: var(--accent-soft); }
+.file-item:hover {
+  background: var(--bg-hover);
+}
+
+.file-item.active {
+  background: var(--accent-glow);
+  border-right: 2px solid var(--accent);
+}
+
+.file-episode {
+  font-size: 11px;
+  color: var(--accent-soft);
+  font-weight: 600;
+  min-width: 28px;
+}
+
+.file-name {
+  flex: 1;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-item.active .file-name {
+  font-weight: 500;
+}
+
+.file-delete {
+  opacity: 0;
+  font-size: 11px;
+  color: var(--danger);
+  transition: opacity var(--transition);
+}
+
+.file-item:hover .file-delete {
+  opacity: 0.7;
+}
+
+.file-delete:hover {
+  opacity: 1 !important;
+}
+
+.file-rename {
+  opacity: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: opacity var(--transition);
+}
+
+.file-item:hover .file-rename {
+  opacity: 0.6;
+}
+
+.file-rename:hover {
+  opacity: 1 !important;
+  color: var(--accent-soft);
+}
 
 .file-rename-input {
   flex: 1;
@@ -614,7 +715,13 @@ function doLogout() {
   border-top: 1px solid var(--border-soft);
   flex-shrink: 0;
 }
-.nav-btn { flex: 1; justify-content: center; padding: 8px 4px; font-size: 12px; }
+
+.nav-btn {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 4px;
+  font-size: 12px;
+}
 
 /* ─── 하단 유저 바 ─── */
 .sidebar-footer {
@@ -622,6 +729,7 @@ function doLogout() {
   border-top: 1px solid var(--border-soft);
   flex-shrink: 0;
 }
+
 .user-bottom {
   display: flex;
   align-items: center;
@@ -630,9 +738,23 @@ function doLogout() {
   cursor: pointer;
   transition: background var(--transition);
 }
-.user-bottom:hover { background: var(--bg-hover); }
-.user-avatar { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; }
-.user-info { flex: 1; overflow: hidden; }
+
+.user-bottom:hover {
+  background: var(--bg-hover);
+}
+
+.user-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.user-info {
+  flex: 1;
+  overflow: hidden;
+}
+
 .user-name-bottom {
   display: block;
   font-size: 13px;
@@ -642,6 +764,7 @@ function doLogout() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .user-email {
   display: block;
   font-size: 11px;
@@ -650,7 +773,11 @@ function doLogout() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.user-chevron { font-size: 16px; color: var(--text-muted); }
+
+.user-chevron {
+  font-size: 16px;
+  color: var(--text-muted);
+}
 
 .user-menu-popup {
   position: absolute;
@@ -665,6 +792,7 @@ function doLogout() {
   animation: slideUp 0.15s ease;
   overflow: hidden;
 }
+
 .user-menu-item {
   display: flex;
   align-items: center;
@@ -680,9 +808,22 @@ function doLogout() {
   transition: background var(--transition), color var(--transition);
   text-align: left;
 }
-.user-menu-item:hover { background: var(--bg-hover); color: var(--text-primary); }
-.user-menu-item.danger:hover { background: rgba(224,85,85,0.1); color: var(--danger); }
-.user-menu-divider { height: 1px; background: var(--border-soft); margin: 2px 0; }
+
+.user-menu-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.user-menu-item.danger:hover {
+  background: rgba(224, 85, 85, 0.1);
+  color: var(--danger);
+}
+
+.user-menu-divider {
+  height: 1px;
+  background: var(--border-soft);
+  margin: 2px 0;
+}
 
 .error-banner {
   display: flex;
@@ -690,8 +831,8 @@ function doLogout() {
   justify-content: space-between;
   gap: 6px;
   padding: 8px 12px;
-  background: rgba(224,85,85,0.15);
-  border-bottom: 1px solid rgba(224,85,85,0.3);
+  background: rgba(224, 85, 85, 0.15);
+  border-bottom: 1px solid rgba(224, 85, 85, 0.3);
   color: var(--danger);
   font-size: 11px;
   line-height: 1.4;
