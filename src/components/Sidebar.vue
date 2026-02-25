@@ -5,7 +5,7 @@
     <div class="sidebar-header">
       <div class="sidebar-title">
         <span class="sidebar-icon">📚</span>
-        <span class="sidebar-name">내 소설</span>
+        <span class="sidebar-name">Novel Up</span>
       </div>
       <div style="display:flex;gap:2px">
         <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles" title="새로고침">
@@ -55,9 +55,11 @@
     <!-- 구분선 + 화 추가 버튼 -->
     <div class="chapter-header" v-if="drive.currentNovel">
       <span class="chapter-label">화 목록</span>
-      <button class="btn-icon" @click="pane.toggleSplit()" :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'"
-        :class="{ 'split-active': pane.splitEnabled }">⊞</button>
-      <button class="btn-icon" @click="showNewFileModal = true" title="새 화 추가">＋</button>
+      <div class="chapter-actions">
+        <button class="btn-icon" @click="showNewFileModal = true" title="새 화 추가">＋</button>
+        <button class="btn-icon split-pane-btn" @click="pane.toggleSplit()"
+          :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'" :class="{ 'split-active': pane.splitEnabled }">⊞</button>
+      </div>
     </div>
 
     <!-- 화 목록 -->
@@ -606,11 +608,24 @@ function doLogout() {
   letter-spacing: 0.5px;
 }
 
+.chapter-actions {
+  display: flex;
+  gap: 2px;
+}
+
 .split-active {
   color: var(--accent) !important;
 }
 
+@media (max-width: 768px) {
+  .split-pane-btn {
+    display: none !important;
+  }
+}
+
 .sidebar-files {
+  font-size: calc(14px * var(--font-size-ratio) / 100);
+  font-family: var(--font-family-prose);
   flex: 1;
   overflow-y: auto;
   padding: 4px 0;
@@ -621,15 +636,15 @@ function doLogout() {
   padding: 24px 16px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 1em;
   line-height: 1.8;
 }
 
 .file-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 14px;
+  gap: 0.3em;
+  padding: 0.3em 1em;
   cursor: pointer;
   transition: background var(--transition);
   position: relative;
@@ -645,7 +660,7 @@ function doLogout() {
 }
 
 .file-episode {
-  font-size: 11px;
+  font-size: 0.85em;
   color: var(--accent-soft);
   font-weight: 600;
   min-width: 28px;
@@ -653,7 +668,7 @@ function doLogout() {
 
 .file-name {
   flex: 1;
-  font-size: 13px;
+  font-size: 1em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -700,7 +715,7 @@ function doLogout() {
   border: 1px solid var(--accent);
   border-radius: 3px;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 1em;
   padding: 1px 5px;
   outline: none;
   min-width: 0;

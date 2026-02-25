@@ -77,7 +77,7 @@
                         <h3 class="section-title">최근 1년 작업 기록 (분)</h3>
                         <div class="heatmap-container">
                             <calendar-heatmap :values="heatmapData" :end-date="endDate"
-                                :range-color="['#1e1b2e', '#d4af3733', '#d4af3766', '#d4af3799', '#d4af37cc', '#d4af37']"
+                                :range-color="['var(--bg-elevated)', 'color-mix(in srgb, var(--accent) 20%, transparent)', 'color-mix(in srgb, var(--accent) 40%, transparent)', 'color-mix(in srgb, var(--accent) 60%, transparent)', 'color-mix(in srgb, var(--accent) 80%, transparent)', 'var(--accent)']"
                                 tooltip-unit="분" color-box-size="12" :max="120" />
                         </div>
                     </div>
@@ -420,89 +420,91 @@ const endDate = new Date()
 .dashboard-overlay {
     position: fixed;
     inset: 0;
-    background: #151322;
+    background: var(--bg-base);
     z-index: 1000;
     display: flex;
     overflow-y: auto;
 }
 
 .dashboard-container {
+    font-size: calc(14px * var(--font-size-ratio) / 100);
+    font-family: var(--font-family-prose);
     width: 100%;
     max-width: none;
     min-height: 100vh;
     height: auto;
-    padding: 3rem 5%;
+    padding: 3em 5%;
     background-color: transparent;
     border-radius: 0;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     position: relative;
-    color: #e2d9f3;
+    color: var(--text-primary);
 }
 
 .dashboard-header-main {
     position: absolute;
-    top: 1.5rem;
-    right: 1.5rem;
+    top: 1.5em;
+    right: 1.5em;
     z-index: 10;
 }
 
 .close-btn {
-    font-size: 1.2rem;
-    color: #a89bc2;
+    font-size: 1.2em;
+    color: var(--text-muted);
     cursor: pointer;
     background: transparent;
     border: none;
 }
 
 .close-btn:hover {
-    color: #fff;
+    color: var(--text-primary);
 }
 
 .filter-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 2rem;
+    margin-bottom: 2em;
     flex-shrink: 0;
 }
 
 .title-group {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 1em;
 }
 
 .title {
-    font-size: 1.5rem;
+    font-size: 1.5em;
     font-weight: 700;
-    color: #d4af37;
+    color: var(--accent);
     margin: 0;
 }
 
 .date-range-badge {
-    background: rgba(168, 155, 194, 0.1);
-    color: #a89bc2;
+    background: var(--bg-hover);
+    color: var(--text-muted);
     padding: 4px 10px;
     border-radius: 6px;
-    font-size: 0.85rem;
+    font-size: 0.85em;
     font-variant-numeric: tabular-nums;
-    border: 1px solid rgba(168, 155, 194, 0.2);
+    border: 1px solid var(--border);
 }
 
 .filter-controls {
     display: flex;
-    gap: 1rem;
+    gap: 1em;
 }
 
 .custom-select {
-    padding: 0.5rem 1rem;
+    padding: 0.5em 1em;
     border-radius: 8px;
-    background-color: #2a2540;
-    border: 1px solid #4a3f75;
-    color: #e2d9f3;
-    font-size: 0.95rem;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    font-size: 0.95em;
     outline: none;
     cursor: pointer;
     transition: border-color 0.2s;
@@ -510,40 +512,40 @@ const endDate = new Date()
 
 .custom-select:hover,
 .custom-select:focus {
-    border-color: #d4af37;
+    border-color: var(--accent);
 }
 
 .summary-cards {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 1.5rem;
+    gap: 1.5em;
     flex-shrink: 0;
 }
 
 .card {
-    background-color: #231f36;
+    background-color: var(--bg-surface);
     border: none;
     /* 선 제거 */
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
     /* 은은한 그림자 */
-    border-radius: 12px;
-    padding: 1.5rem;
+    border-radius: 0.85em;
+    padding: 1.5em;
     display: flex;
     align-items: flex-start;
-    gap: 1rem;
+    gap: 1em;
     transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .card:hover {
     transform: translateY(-2px);
     box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
-    border-color: rgba(212, 175, 55, 0.3);
+    border-color: var(--accent-glow);
 }
 
 .card-icon {
-    font-size: 2rem;
-    background: rgba(212, 175, 55, 0.1);
-    padding: 0.5rem;
+    font-size: 2em;
+    background: var(--accent-glow);
+    padding: 0.5em;
     border-radius: 8px;
 }
 
@@ -552,58 +554,58 @@ const endDate = new Date()
 }
 
 .card-label {
-    font-size: 0.9rem;
-    color: #a89bc2;
-    margin: 0 0 0.5rem 0;
+    font-size: 0.9em;
+    color: var(--text-muted);
+    margin: 0 0 0.5em 0;
 }
 
 .card-value {
-    font-size: 1.8rem;
+    font-size: 1.8em;
     font-weight: 700;
-    color: #fff;
+    color: var(--text-primary);
     margin: 0;
 }
 
 .unit {
-    font-size: 1rem;
+    font-size: 1em;
     font-weight: 400;
-    color: #a89bc2;
+    color: var(--text-muted);
 }
 
 /* 작업 밸런스 바 UI */
 .balance-bar-container {
     height: 8px;
-    background-color: #1e1b2e;
+    background-color: var(--bg-elevated);
     border-radius: 4px;
     display: flex;
     overflow: hidden;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.5em;
 }
 
 .balance-bar.draft {
-    background-color: #d4af37;
+    background-color: var(--accent);
     transition: width 0.3s ease;
 }
 
 .balance-bar.revision {
-    background-color: #6c5ce7;
+    background-color: var(--success);
     transition: width 0.3s ease;
 }
 
 .balance-text {
-    font-size: 0.8rem;
-    color: #a89bc2;
+    font-size: 0.8em;
+    color: var(--text-muted);
     margin: 0;
     text-align: right;
 }
 
 /* ─── 기존 로그 테이블 스타일 통합 ─── */
 .section-title {
-    margin-top: 2.5rem;
-    margin-bottom: 1rem;
-    font-size: 1.1rem;
+    margin-top: 2.5em;
+    margin-bottom: 1em;
+    font-size: 1.1em;
     font-weight: 600;
-    color: #e2d9f3;
+    color: var(--text-primary);
     flex-shrink: 0;
 }
 
@@ -619,9 +621,9 @@ const endDate = new Date()
 .dashboard-content-split {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 2rem;
+    gap: 2em;
     align-items: start;
-    margin-top: 2.5rem;
+    margin-top: 2.5em;
 }
 
 @media (min-width: 1024px) {
@@ -633,8 +635,8 @@ const endDate = new Date()
 
 /* ─── 아코디언 그룹 로직 ─── */
 .daily-group {
-    border-bottom: 1px solid #3d355c;
-    background-color: #2a2540;
+    border-bottom: 1px solid var(--border);
+    background-color: var(--bg-elevated);
 }
 
 .daily-group:last-child {
@@ -642,7 +644,7 @@ const endDate = new Date()
 }
 
 .daily-header {
-    padding: 1rem 1.5rem;
+    padding: 1em 1.5em;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -651,35 +653,35 @@ const endDate = new Date()
 }
 
 .daily-header:hover {
-    background-color: #312b4b;
+    background-color: var(--bg-hover);
 }
 
 .daily-header-left {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 1em;
 }
 
 .day-title {
-    font-size: 1.1rem;
+    font-size: 1.1em;
     font-weight: 600;
-    color: #e2d9f3;
+    color: var(--text-primary);
 }
 
 .novel-tags {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.5em;
     flex-wrap: wrap;
 }
 
 .daily-header-right {
     display: flex;
     align-items: center;
-    gap: 1.5rem;
+    gap: 1.5em;
 }
 
 .summary-time {
-    color: #a89bc2;
+    color: var(--text-muted);
     font-weight: 500;
 }
 
@@ -690,20 +692,20 @@ const endDate = new Date()
 }
 
 .expand-icon {
-    color: #6c5ce7;
-    font-size: 0.8rem;
+    color: var(--success);
+    font-size: 0.8em;
 }
 
 .daily-details {
-    background-color: #1e1b2e;
+    background-color: var(--bg-elevated);
     padding: 0;
-    border-top: 1px solid #3d355c;
+    border-top: 1px solid var(--border);
 }
 
 .heatmap-container {
-    background-color: #231f36;
-    border-radius: 12px;
-    padding: 1.5rem;
+    background-color: var(--bg-surface);
+    border-radius: 0.85em;
+    padding: 1.5em;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
     overflow-x: auto;
 }
@@ -712,33 +714,33 @@ const endDate = new Date()
 :deep(.vch__legend text),
 :deep(.vch__months__labels__wrapper text.vch__month__label),
 :deep(.vch__days__labels__wrapper text.vch__day__label) {
-    fill: #a89bc2 !important;
-    font-size: 11px;
+    fill: var(--text-muted) !important;
+    font-size: 0.75em;
 }
 
 .log-list-container {
-    border: 1px solid #3d355c;
+    border: 1px solid var(--border);
     border-radius: 8px;
     margin-top: 0;
-    margin-bottom: 3rem;
+    margin-bottom: 3em;
     overflow: hidden;
 }
 
 .log-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
-    color: #e2d9f3;
+    font-size: 0.85em;
+    color: var(--text-primary);
     table-layout: fixed;
 }
 
 .log-table th {
-    background-color: #1e1b2e;
+    background-color: var(--bg-elevated);
     text-align: center;
     font-weight: 600;
-    color: #a89bc2;
+    color: var(--text-muted);
     padding: 8px 8px;
-    border-bottom: 1px solid #3d355c;
+    border-bottom: 1px solid var(--border);
 }
 
 /* 테이블 깔끔하게 */
@@ -756,52 +758,51 @@ const endDate = new Date()
 }
 
 .log-table tbody tr:hover {
-    background-color: rgba(108, 92, 231, 0.1);
+    background-color: var(--bg-hover);
 }
 
 .cell-time {
-    color: #a89bc2;
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
 
 .cell-novel {
-    color: #e2d9f3;
+    color: var(--text-primary);
 }
 
 .novel-badge {
     display: inline-block;
-    background: #1e1b2e;
-    border: 1px solid #3d355c;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
     padding: 2px 6px;
     border-radius: 4px;
-    font-size: 11px;
-    color: #d4af37;
+    font-size: 0.75em;
+    color: var(--accent);
     white-space: nowrap;
 }
 
 .cell-filename {
     font-weight: 500;
-    font-family: 'Noto Serif KR', serif;
 }
 
 .badge {
     display: inline-block;
     padding: 2px 8px;
     border-radius: 4px;
-    font-size: 11px;
+    font-size: 0.75em;
     white-space: nowrap;
 }
 
 .badge.draft {
-    background: rgba(212, 175, 55, 0.1);
-    color: #d4af37;
-    border: 1px solid rgba(212, 175, 55, 0.3);
+    background: var(--accent-glow);
+    color: var(--accent);
+    border: 1px solid var(--accent-glow);
 }
 
 .badge.revision {
-    background: rgba(108, 92, 231, 0.1);
-    color: #bfa3ff;
-    border: 1px solid rgba(108, 92, 231, 0.3);
+    background: var(--bg-hover);
+    color: var(--accent-soft);
+    border: 1px solid var(--border);
 }
 
 .clickable-badge {
@@ -815,15 +816,15 @@ const endDate = new Date()
 }
 
 .text-plus {
-    color: #2ecc71;
+    color: var(--success);
 }
 
 .text-minus {
-    color: #e74c3c;
+    color: var(--danger);
 }
 
 .text-zero {
-    color: #a89bc2;
+    color: var(--text-muted);
 }
 
 /* 클릭 수정 영역 */
@@ -836,8 +837,8 @@ const endDate = new Date()
 }
 
 .minutes-display:hover {
-    background: #1e1b2e;
-    border: 1px solid #d4af37;
+    background: var(--bg-elevated);
+    border: 1px solid var(--accent);
 }
 
 .minutes-edit {
@@ -848,12 +849,12 @@ const endDate = new Date()
 
 .minutes-input {
     width: 60px;
-    background: #1e1b2e;
-    color: #fff;
-    border: 1px solid #d4af37;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--accent);
     border-radius: 4px;
     padding: 4px;
-    font-size: 13px;
+    font-size: 0.9em;
     text-align: right;
     outline: none;
 }
@@ -861,7 +862,7 @@ const endDate = new Date()
 .empty-logs {
     text-align: center;
     padding: 40px !important;
-    color: #a89bc2;
+    color: var(--text-muted);
 }
 
 @media (max-width: 768px) {
@@ -870,7 +871,7 @@ const endDate = new Date()
     }
 
     .dashboard-container {
-        padding: 1rem;
+        padding: 1em;
         height: 100vh;
         max-height: 100vh;
         border-radius: 0;
@@ -879,8 +880,8 @@ const endDate = new Date()
     .filter-header {
         flex-direction: column;
         align-items: flex-start;
-        gap: 1rem;
-        margin-top: 1rem;
+        gap: 1em;
+        margin-top: 1em;
     }
 
     .summary-cards {

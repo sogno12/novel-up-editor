@@ -144,5 +144,6 @@ export function useEditorPane(defaults = {}) {
     return Object.assign(state, {
         openFile, updateContent, saveToDrive,
         setFont, setFontSize, setEditorAlign,
+        saveToLocalTemp: _saveToLocalTemp,
     })
 }

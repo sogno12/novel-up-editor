@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useEditorPane } from '../composables/useEditorPane'
 import { useSettingsStore } from './settings'
+import { useAlertStore } from './alertStore'
 
 export const usePaneStore = defineStore('pane', () => {
     function makeDefaults() {
@@ -26,6 +27,12 @@ export const usePaneStore = defineStore('pane', () => {
     }
 
     function toggleSplit() {
+        if (!splitEnabled.value && window.innerWidth <= 768) {
+            const alertStore = useAlertStore()
+            alertStore.showAlert('모바일 화면에서는 분할창을 사용할 수 없습니다.')
+            return
+        }
+
         splitEnabled.value = !splitEnabled.value
         if (splitEnabled.value) {
             const defaults = makeDefaults()
@@ -35,6 +42,11 @@ export const usePaneStore = defineStore('pane', () => {
             activePane.value = 'right'
         } else {
             activePane.value = 'left'
+            if (rightPane.isDirty && rightPane.currentFile) {
+                rightPane.saveToLocalTemp()
+                const alertStore = useAlertStore()
+                setTimeout(() => alertStore.showAlert(`우측 패널이 닫혔습니다. 작성 중이던 내용은 '${rightPane.currentFile.name}'의 임시 파일로 저장되었습니다.`), 100)
+            }
         }
     }
 
@@ -52,6 +64,23 @@ export const usePaneStore = defineStore('pane', () => {
             await leftPane.openFile(file)
         }
     }
+
+    // 모바일 리사이즈 감지 로직
+    function handleResize() {
+        if (window.innerWidth <= 768 && splitEnabled.value) {
+            // 우측 패널이 열려있는데 모바일 사이즈로 줄어든 경우
+            const wasDirty = rightPane.isDirty && rightPane.currentFile
+            toggleSplit()
+
+            if (!wasDirty) {
+                const alertStore = useAlertStore()
+                alertStore.showAlert('화면이 좁아져 우측 패널이 닫혔습니다.')
+            }
+        }
+    }
+
+    // Pinia store 초기화 시점에 이벤트 리스너 등록
+    window.addEventListener('resize', handleResize)
 
     return {
         leftPane, rightPane,

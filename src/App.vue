@@ -21,6 +21,9 @@
 
   <!-- 토큰 만료 모달 -->
   <TokenExpiredModal v-if="auth.isExpired" />
+
+  <!-- 공통 안내 알림 모달 -->
+  <AlertModal />
 </template>
 
 <script setup>
@@ -37,6 +40,7 @@ import Editor from './components/Editor.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import LogDashboard from './components/LogDashboard.vue'
 import TokenExpiredModal from './components/TokenExpiredModal.vue'
+import AlertModal from './components/AlertModal.vue'
 
 const auth = useAuthStore()
 const drive = useDriveStore()
