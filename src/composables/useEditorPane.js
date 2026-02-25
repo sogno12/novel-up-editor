@@ -23,7 +23,7 @@ function htmlToMd(html) {
     if (!html) return ''
     return turndown.turndown(html)
 }
-function draftKey(fileId) { return DRAFT_KEY + fileId }
+function tempKey(fileId) { return `novel_temp_${fileId}` }
 
 export function useEditorPane(defaults = {}) {
     // 모든 상태를 reactive() 하나로 관리 — 중첩 ref 문제 없음
@@ -40,7 +40,7 @@ export function useEditorPane(defaults = {}) {
         editorWidth: defaults.editorWidth || '720px',
     })
 
-    let autoSaveTimer = null
+    let localAutoSaveTimer = null
 
     async function openFile(file) {
         state.isLoadingFile = true
@@ -48,12 +48,30 @@ export function useEditorPane(defaults = {}) {
         state.isDirty = false
         state.saveStatus = 'saved'
 
-        const draft = localStorage.getItem(draftKey(file.id))
-        if (draft) {
-            state.content = draft
-            state.isDirty = true
-            state.saveStatus = 'unsaved'
-        } else {
+        // 임시 저장본 확인 로직
+        const tempStr = localStorage.getItem(tempKey(file.id))
+        let useTemp = false
+
+        if (tempStr) {
+            try {
+                const tempData = JSON.parse(tempStr)
+                const dateStr = new Date(tempData.timestamp).toLocaleString()
+                if (confirm(`동기화되지 않은 임시 저장본(${dateStr})이 있습니다. 복구하시겠습니까?`)) {
+                    state.content = tempData.content
+                    state.isDirty = true
+                    state.saveStatus = 'unsaved'
+                    useTemp = true
+                } else {
+                    // 거절 시 폐기
+                    localStorage.removeItem(tempKey(file.id))
+                }
+            } catch (e) {
+                console.error('임시 저장 데이터 파싱 실패', e)
+                localStorage.removeItem(tempKey(file.id))
+            }
+        }
+
+        if (!useTemp) {
             try {
                 const drive = useDriveStore()
                 const md = await drive.getFileContent(file.id)
@@ -64,19 +82,23 @@ export function useEditorPane(defaults = {}) {
         }
 
         state.isLoadingFile = false
-        _startAutoSave()
+        _startLocalAutoSave()
     }
 
     function updateContent(val) {
         state.content = val
         state.isDirty = true
         state.saveStatus = 'unsaved'
-        _saveToLocal()
     }
 
-    function _saveToLocal() {
-        if (!state.currentFile) return
-        localStorage.setItem(draftKey(state.currentFile.id), state.content)
+    function _saveToLocalTemp() {
+        if (!state.currentFile || !state.content) return
+        const saveData = {
+            content: state.content,
+            timestamp: new Date().toISOString()
+        }
+        localStorage.setItem(tempKey(state.currentFile.id), JSON.stringify(saveData))
+        console.log(`[${saveData.timestamp}] 로컬 자동 저장 완료 (파일: ${state.currentFile.name})`)
     }
 
     async function saveToDrive() {
@@ -87,7 +109,10 @@ export function useEditorPane(defaults = {}) {
             const drive = useDriveStore()
             const md = htmlToMd(state.content)
             await Promise.all([drive.updateFile(state.currentFile.id, md), minDelay])
-            localStorage.removeItem(draftKey(state.currentFile.id))
+
+            // 드라이브 저장 성공 시 로컬 Temp 파일 지우기
+            localStorage.removeItem(tempKey(state.currentFile.id))
+
             state.isDirty = false
             state.saveStatus = 'saved'
             state.lastSaved = new Date()
@@ -97,11 +122,13 @@ export function useEditorPane(defaults = {}) {
         }
     }
 
-    function _startAutoSave() {
+    // 환경 변수 설정값에 맞춰 로컬 임시 저장 주기 적용.
+    function _startLocalAutoSave() {
         if (!AUTOSAVE_ENABLED) return
-        if (autoSaveTimer) clearInterval(autoSaveTimer)
-        autoSaveTimer = setInterval(() => {
-            if (state.isDirty) saveToDrive()
+        if (localAutoSaveTimer) clearInterval(localAutoSaveTimer)
+
+        localAutoSaveTimer = setInterval(() => {
+            if (state.isDirty) _saveToLocalTemp()
         }, AUTOSAVE_INTERVAL)
     }
 

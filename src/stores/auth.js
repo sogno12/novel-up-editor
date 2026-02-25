@@ -8,6 +8,7 @@ export const useAuthStore = defineStore('auth', () => {
     const userProfile = ref(null)
     const isLoading = ref(false)
     const tokenClient = ref(null)
+    const isExpired = ref(false)
 
     const isLoggedIn = computed(() => !!accessToken.value)
 
@@ -77,8 +78,8 @@ export const useAuthStore = defineStore('auth', () => {
             })
             if (!res.ok) {
                 if (res.status === 401 || res.status === 403) {
-                    console.warn('토큰이 만료되었거나 유효하지 않습니다. 로그아웃 처리합니다.')
-                    logout()
+                    console.warn('토큰이 만료되었거나 유효하지 않습니다.')
+                    isExpired.value = true
                 }
                 throw new Error(`HTTP error! status: ${res.status}`)
             }
@@ -94,8 +95,9 @@ export const useAuthStore = defineStore('auth', () => {
         }
         accessToken.value = null
         userProfile.value = null
+        isExpired.value = false
         localStorage.removeItem('google_access_token')
     }
 
-    return { accessToken, userProfile, isLoggedIn, isLoading, login, logout, initGIS, fetchProfile: _fetchProfile }
+    return { accessToken, userProfile, isLoggedIn, isLoading, isExpired, login, logout, initGIS, fetchProfile: _fetchProfile }
 })

@@ -87,23 +87,28 @@
     </div>
 
     <!-- 패널 하단 글자수 -->
-    <div class="pane-statusbar" v-if="pane.currentFile">
-      <span>글자 {{ charCount.toLocaleString() }}자</span>
-      <span class="status-sep">·</span>
-      <span>공백 제외 {{ charCountNoSpace.toLocaleString() }}자</span>
-      <template v-if="pane.saveStatus === 'saved'">
-        <span class="status-sep">·</span>
-        <span class="status-saved">✓ 저장됨{{ lastSavedLabel }}</span>
-      </template>
-      <template v-else-if="pane.saveStatus === 'unsaved'">
-        <span class="status-sep">·</span>
-        <span class="status-unsaved">● 미저장</span>
-      </template>
-      <template v-else-if="pane.saveStatus === 'error'">
-        <span class="status-sep">·</span>
-        <span class="status-error">⚠ 저장 실패</span>
-      </template>
+    <div class="status-bar" v-if="pane.currentFile">
+    <!-- Save status -->
+    <div class="status-item" :class="'status-' + pane.saveStatus">
+      <span v-if="pane.saveStatus === 'saving'" class="spin">⟳</span>
+      <span class="status-dot" v-else></span>
+      {{ statusLabel }}
+      <span v-if="pane.saveStatus === 'saved' && pane.lastSaved" class="save-time">
+        {{ formatTime(pane.lastSaved) }}
+      </span>
     </div>
+
+    <div class="status-spacer"></div>
+
+    <!-- Character counts -->
+    <div class="status-item">
+      공백 포함 <strong>{{ charCount.toLocaleString() }}</strong>자
+    </div>
+    <div class="status-divider">|</div>
+    <div class="status-item">
+      공백 제외 <strong>{{ charCountNoSpace.toLocaleString() }}</strong>자
+    </div>
+  </div>
   </div>
 </template>
 
@@ -148,7 +153,28 @@ function cancelTitle() { editingTitle.value = false }
 
 // ─── 파일 닫기 ───
 function closeFile() {
-  if (isLocked.value) return
+  if (isLocked.value || !props.pane.currentFile) return
+  console.log('closeFile')
+  // 변경사항이 있거나(isDirty) 로컬 임시파일이 남아있는 경우 묻기
+  if (props.pane.isDirty) {
+    console.log('isDirty:', props.pane.isDirty)
+    if (!confirm('저장되지 않은 변경사항이 있습니다. 저장하지 않고 닫으시겠습니까?')) {
+      return
+    }
+  } else {
+    // isDirty가 false여도 업데이트 직전의 임시 파일이 남아있을 수 있음
+    const tempStr = localStorage.getItem(`novel_temp_${props.pane.currentFile.id}`)
+    if (tempStr) {
+      console.log('tempStr:', tempStr)
+       if (!confirm('저장하지 않은 (임시본) 내용이 있을 수 있습니다. 정말 닫으시겠습니까?')) {
+         return
+       }
+    }
+  }
+
+  // 닫기로 결정했으면 해당 파일의 Temp 저장소도 깨끗하게 비워주기
+  localStorage.removeItem(`novel_temp_${props.pane.currentFile.id}`)
+  
   props.pane.currentFile = null
   props.pane.content = ''
 }
@@ -213,6 +239,22 @@ const charCountNoSpace = computed(() => {
   const text = (props.pane.content || '').replace(/<[^>]*>/g, '').replace(/\s/g, '')
   return text.length
 })
+
+const statusLabel = computed(() => ({
+  saved: '저장됨 ✓',
+  saving: '저장 중...',
+  unsaved: '미저장 변경사항',
+  error: '저장 실패 ✗',
+}[props.pane.saveStatus] || ''))
+
+function formatTime(date) {
+  if (!date) return ''
+  return date.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
 
 function displayName(name) { return name?.replace(/\.md$/, '') || '' }
 onBeforeUnmount(() => { tiptap.value?.destroy() })
@@ -351,19 +393,34 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 .pane-content :deep(.ProseMirror p) { margin: 0.6em 0; }
 
 /* 하단 상태바 */
-.pane-statusbar {
+.status-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  border-top: 1px solid var(--border-soft);
+  gap: 12px;
+  height: var(--statusbar-h);
+  padding: 0 16px;
   background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
   flex-shrink: 0;
 }
-.status-sep { opacity: 0.4; }
-.status-saved { color: var(--success, #4caf50); }
-.status-unsaved { color: var(--warning, #ff9800); }
-.status-error { color: var(--danger, #f44336); }
+.status-spacer { flex: 1; }
+.status-item { display: flex; align-items: center; gap: 5px; }
+.status-divider { color: var(--border); }
+.save-time {
+  font-size: 11px;
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+.status-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.status-saved { color: var(--success); }
+.status-saving { color: var(--accent-soft); }
+.status-unsaved { color: var(--warning); }
+.status-error { color: var(--danger); }
 </style>

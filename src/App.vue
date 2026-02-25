@@ -10,15 +10,14 @@
     <!-- 에디터 + 상태바 -->
     <div class="main-area">
       <Editor />
-      <StatusBar
-        :charCount="charCount"
-        :charCountNoSpace="charCountNoSpace"
-      />
     </div>
   </div>
 
   <!-- 설정 모달 -->
   <SettingsModal v-if="showSettings" @close="showSettings = false" />
+
+  <!-- 토큰 만료 모달 -->
+  <TokenExpiredModal v-if="auth.isExpired" />
 </template>
 
 <script setup>
@@ -31,8 +30,8 @@ import { usePaneStore } from './stores/pane'
 import LoginScreen from './components/LoginScreen.vue'
 import Sidebar from './components/Sidebar.vue'
 import Editor from './components/Editor.vue'
-import StatusBar from './components/StatusBar.vue'
 import SettingsModal from './components/SettingsModal.vue'
+import TokenExpiredModal from './components/TokenExpiredModal.vue'
 
 const auth = useAuthStore()
 const drive = useDriveStore()
@@ -43,14 +42,6 @@ const showSettings = ref(false)
 
 // 앱 시작 시 저장된 설정 복원
 onMounted(() => settings.applyAll())
-
-// 글자 수 계산 (활성 패널 기준)
-const activeContent = computed(() => {
-  if (pane.splitEnabled && pane.activePane === 'right') return pane.rightPane.content || ''
-  return pane.leftPane.content || ''
-})
-const charCount = computed(() => activeContent.value.replace(/<[^>]*>/g, '').length)
-const charCountNoSpace = computed(() => activeContent.value.replace(/<[^>]*>/g, '').replace(/\s/g, '').length)
 
 // 로그인 후 Drive 파일 목록 자동 로드
 import { watch } from 'vue'

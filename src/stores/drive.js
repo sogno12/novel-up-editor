@@ -14,26 +14,52 @@ export const useDriveStore = defineStore('drive', () => {
     const isLoadingFiles = ref(false)
     const error = ref(null)
 
-    function headers() {
+    function authHeader() {
         const auth = useAuthStore()
-        return { Authorization: `Bearer ${auth.accessToken}`, 'Content-Type': 'application/json' }
+        return `Bearer ${auth.accessToken}`
+    }
+
+    // 공통 통신 래퍼 함수 (모든 구글 API는 이 함수를 통과합니다)
+    async function fetchWithAuth(url, options = {}) {
+        options.headers = options.headers || {}
+        options.headers['Authorization'] = authHeader()
+
+        // FormData가 아닐 때, 명시된 Content-Type이 없으면 기본값(json) 지정
+        if (!(options.body instanceof window.FormData) && !options.headers['Content-Type']) {
+            options.headers['Content-Type'] = 'application/json'
+        }
+
+        const res = await fetch(url, options)
+
+        // 🚨 401 에러 통합 처리!
+        if (res.status === 401 || res.status === 403) {
+            console.warn('구글 토큰이 만료되었거나 권한이 없습니다. 로그아웃 처리 대기.')
+            const auth = useAuthStore()
+            auth.isExpired = true
+            throw new Error('TOKEN_EXPIRED')
+        }
+
+        // 다른 에러들 처리
+        if (!res.ok) {
+            const errorData = await res.json().catch(() => ({}))
+            throw new Error(errorData.error?.message || `API_ERROR: ${res.status}`)
+        }
+
+        return res
     }
 
     // 루트 폴더(NovelUp) 찾기 또는 생성
     async function findOrCreateRootFolder() {
         const name = import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp'
         const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-        const res = await fetch(`${BASE}/files?q=${q}&fields=files(id,name)`, { headers: headers() })
-        if (!res.ok) {
-            if (res.status === 401 || res.status === 403) throw new Error(`401 Unauthorized`)
-            throw new Error(`HTTP error! status: ${res.status}`)
-        }
+        const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name)`)
+
         const data = await res.json()
         if (data.files && data.files.length > 0) {
             rootFolderId.value = data.files[0].id
             return rootFolderId.value
         }
-        const createRes = await fetch(`${BASE}/files`, {
+        const createRes = await fetchWithAuth(`${BASE}/files`, {
             method: 'POST',
             headers: headers(),
             body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
@@ -50,7 +76,7 @@ export const useDriveStore = defineStore('drive', () => {
         try {
             await findOrCreateRootFolder()
             const q = encodeURIComponent(`'${rootFolderId.value}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-            const res = await fetch(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=name`, { headers: headers() })
+            const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=name`)
             const data = await res.json()
             novels.value = (data.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 
@@ -70,9 +96,6 @@ export const useDriveStore = defineStore('drive', () => {
             }
         } catch (e) {
             console.error('[Drive] listNovels exception:', e)
-            if (e.message.includes('401') || e.message.includes('403')) {
-                useAuthStore().logout()
-            }
             error.value = e.message
         } finally {
             isLoading.value = false
@@ -94,18 +117,8 @@ export const useDriveStore = defineStore('drive', () => {
             const id = folderId || currentNovel.value?.id
             if (!id) return
             const q = encodeURIComponent(`'${id}' in parents and name contains '.md' and trashed=false`)
-            const res = await fetch(`${BASE}/files?q=${q}&fields=files(id,name,modifiedTime,size)&orderBy=name&pageSize=500`, { headers: headers() })
+            const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,modifiedTime,size)&orderBy=name&pageSize=500`)
             const data = await res.json()
-            if (data.error) {
-                console.error('[Drive] listFiles error:', data.error)
-                // 401/403 → 토큰 만료나 권한 부족
-                if (data.error.code === 401 || data.error.code === 403) {
-                    error.value = '권한 오류 (' + data.error.code + '): 로그아웃 후 다시 로그인해 주세요.'
-                } else {
-                    error.value = data.error.message
-                }
-                return
-            }
             files.value = (data.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
         } catch (e) {
             console.error('[Drive] listFiles exception:', e)
@@ -116,16 +129,15 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     async function getFileContent(fileId) {
-        const res = await fetch(`${BASE}/files/${fileId}?alt=media`, { headers: headers() })
+        const res = await fetchWithAuth(`${BASE}/files/${fileId}?alt=media`)
         return await res.text()
     }
 
     // 새 소설(서브폴더) 생성
     async function createNovel(name) {
         if (!rootFolderId.value) await findOrCreateRootFolder()
-        const res = await fetch(`${BASE}/files`, {
+        const res = await fetchWithAuth(`${BASE}/files`, {
             method: 'POST',
-            headers: headers(),
             body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
         })
         const folder = await res.json()
@@ -141,9 +153,8 @@ export const useDriveStore = defineStore('drive', () => {
         const form = new FormData()
         form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
         form.append('file', new Blob([''], { type: 'text/markdown' }))
-        const res = await fetch(`${UPLOAD_BASE}/files?uploadType=multipart`, {
+        const res = await fetchWithAuth(`${UPLOAD_BASE}/files?uploadType=multipart`, {
             method: 'POST',
-            headers: { Authorization: `Bearer ${useAuthStore().accessToken}` },
             body: form
         })
         const file = await res.json()
@@ -152,20 +163,20 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     async function updateFile(fileId, content) {
-        await fetch(`${UPLOAD_BASE}/files/${fileId}?uploadType=media`, {
+        await fetchWithAuth(`${UPLOAD_BASE}/files/${fileId}?uploadType=media`, {
             method: 'PATCH',
-            headers: { Authorization: `Bearer ${useAuthStore().accessToken}`, 'Content-Type': 'text/markdown' },
+            headers: { 'Content-Type': 'text/markdown' },
             body: content
         })
     }
 
     async function deleteFile(fileId) {
-        await fetch(`${BASE}/files/${fileId}`, { method: 'DELETE', headers: headers() })
+        await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
         files.value = files.value.filter(f => f.id !== fileId)
     }
 
     async function deleteNovel(novelId) {
-        await fetch(`${BASE}/files/${novelId}`, { method: 'DELETE', headers: headers() })
+        await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
         novels.value = novels.value.filter(n => n.id !== novelId)
         if (currentNovel.value?.id === novelId) {
             currentNovel.value = null
@@ -176,9 +187,8 @@ export const useDriveStore = defineStore('drive', () => {
     async function renameFile(fileId, newName) {
         if (!newName.trim()) return
         if (!newName.endsWith('.md')) newName = newName.trim() + '.md'
-        await fetch(`${BASE}/files/${fileId}`, {
+        await fetchWithAuth(`${BASE}/files/${fileId}`, {
             method: 'PATCH',
-            headers: headers(),
             body: JSON.stringify({ name: newName }),
         })
         // 로컬 배열 즉시 갱신
