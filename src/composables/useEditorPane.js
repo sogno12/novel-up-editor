@@ -2,15 +2,13 @@
  * useEditorPane — 독립적인 에디터 패널 상태
  * reactive() 내부 상태 사용으로 Pinia 중첩 ref 반응성 문제 방지
  */
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { useDriveStore } from '../stores/drive'
+import { useSettingsStore } from '../stores/settings'
 import { marked } from 'marked'
 import TurndownService from 'turndown'
 
 const DRAFT_KEY = 'novel_draft_'
-const AUTOSAVE_ENABLED = import.meta.env.VITE_AUTOSAVE_ENABLED !== 'false'
-const AUTOSAVE_MINUTES = Number(import.meta.env.VITE_AUTOSAVE_INTERVAL) || 3
-const AUTOSAVE_INTERVAL = AUTOSAVE_MINUTES * 60 * 1000
 
 marked.setOptions({ breaks: true, gfm: true })
 const turndown = new TurndownService({ headingStyle: 'atx', hr: '---', bulletListMarker: '-' })
@@ -39,6 +37,8 @@ export function useEditorPane(defaults = {}) {
         editorAlign: defaults.editorAlign || 'center',
         editorWidth: defaults.editorWidth || '720px',
     })
+
+    const settings = useSettingsStore()
 
     let localAutoSaveTimer = null
 
@@ -124,13 +124,17 @@ export function useEditorPane(defaults = {}) {
 
     // 환경 변수 설정값에 맞춰 로컬 임시 저장 주기 적용.
     function _startLocalAutoSave() {
-        if (!AUTOSAVE_ENABLED) return
         if (localAutoSaveTimer) clearInterval(localAutoSaveTimer)
+        if (!settings.autosaveEnabled) return
+        const interval = settings.autosaveMinutes * 60 * 1000
 
         localAutoSaveTimer = setInterval(() => {
             if (state.isDirty) _saveToLocalTemp()
-        }, AUTOSAVE_INTERVAL)
+        }, interval)
     }
+
+    watch(() => settings.autosaveEnabled, _startLocalAutoSave)
+    watch(() => settings.autosaveMinutes, _startLocalAutoSave)
 
     function setFont(f) { state.fontFamily = f }
     function setFontSize(s) { state.fontSize = Math.max(70, Math.min(130, s)) }

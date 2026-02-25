@@ -25,6 +25,7 @@
         <div class="setting-item">
           <span class="setting-name">폰트</span>
           <select :value="settings.fontFamily" @change="settings.setFont($event.target.value)" class="input select">
+            <option value="outfit">아웃핏 (Outfit)</option>
             <option value="serif">명조 (Noto Serif KR)</option>
             <option value="sans">고딕 (Noto Sans KR)</option>
             <option value="nanum">나눔명조</option>
@@ -35,14 +36,12 @@
         <div class="setting-item">
           <span class="setting-name">글자 크기</span>
           <div class="font-size-row">
-            <button class="btn-icon size-btn" @click="settings.setFontSize(Math.max(70, Number(settings.fontSize) - 5))">A-</button>
-            <input
-              type="range" min="70" max="130" step="5"
-              :value="settings.fontSize"
-              @input="settings.setFontSize(Number($event.target.value))"
-              class="size-slider"
-            />
-            <button class="btn-icon size-btn" @click="settings.setFontSize(Math.min(130, Number(settings.fontSize) + 5))">A+</button>
+            <button class="btn-icon size-btn"
+              @click="settings.setFontSize(Math.max(70, Number(settings.fontSize) - 5))">A-</button>
+            <input type="range" min="70" max="130" step="5" :value="settings.fontSize"
+              @input="settings.setFontSize(Number($event.target.value))" class="size-slider" />
+            <button class="btn-icon size-btn"
+              @click="settings.setFontSize(Math.min(130, Number(settings.fontSize) + 5))">A+</button>
             <span class="size-badge">{{ settings.fontSize }}%</span>
           </div>
         </div>
@@ -50,7 +49,8 @@
         <!-- 에디터 너비 -->
         <div class="setting-item">
           <span class="setting-name">에디터 너비</span>
-          <select v-model="settings.editorWidth" @change="settings.setEditorWidth($event.target.value)" class="input select">
+          <select v-model="settings.editorWidth" @change="settings.setEditorWidth($event.target.value)"
+            class="input select">
             <option value="480px">모바일 (480px)</option>
             <option value="720px">태블릿 (720px)</option>
             <option value="960px">데스크탑 (960px)</option>
@@ -69,85 +69,68 @@
             <div class="color-item" v-for="(label, key) in COLOR_LABELS" :key="key">
               <span class="color-label">{{ label }}</span>
               <div class="color-inputs">
-                <input
-                  type="color"
-                  :value="settings.customColors[key] || '#000000'"
-                  @input="settings.setCustomColor(key, $event.target.value)"
-                  class="color-picker"
-                  :title="key"
-                />
-                <input
-                  type="text"
-                  :value="settings.customColors[key] || '#000000'"
-                  @change="onHexInput(key, $event.target.value)"
-                  class="hex-input"
-                  maxlength="7"
-                  placeholder="#000000"
-                  spellcheck="false"
-                />
+                <input type="color" :value="settings.customColors[key] || '#000000'"
+                  @input="settings.setCustomColor(key, $event.target.value)" class="color-picker" :title="key" />
+                <input type="text" :value="settings.customColors[key] || '#000000'"
+                  @change="onHexInput(key, $event.target.value)" class="hex-input" maxlength="7" placeholder="#000000"
+                  spellcheck="false" />
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Drive 폴더 -->
+      <!-- 자동 임시 저장 설정 -->
       <div class="settings-section">
-        <label class="settings-label">Google Drive 폴더명</label>
-        <p class="settings-desc">소설 파일이 저장되는 루트 폴더 (.env의 VITE_DRIVE_FOLDER_NAME)</p>
-        <div class="settings-value">
-          <span>{{ folderName }}</span>
-          <span class="folder-badge">Drive 연결됨 ✓</span>
-        </div>
-      </div>
-
-      <!-- Drive 바로가기 -->
-      <div class="settings-section">
-        <label class="settings-label">Drive 폴더 바로가기</label>
-        <a
-          v-if="drive.rootFolderId"
-          :href="`https://drive.google.com/drive/folders/${drive.rootFolderId}`"
-          target="_blank"
-          class="btn btn-ghost settings-link"
-        >
-          📁 Google Drive에서 열기 →
-        </a>
-        <span v-else class="settings-value" style="color:var(--text-muted)">Drive 미연결</span>
-      </div>
-
-      <!-- 자동저장 설정 -->
-      <div class="settings-section">
-        <label class="settings-label">자동 저장</label>
+        <label class="settings-label">자동 임시 저장</label>
         <p class="settings-desc">
-          현재: <strong style="color:var(--accent-soft)">{{ autosaveEnabled ? `${autosaveMinutes}분마다 자동 저장` : '자동 저장 꺼짐' }}</strong><br/>
-          변경하려면 <code>.env</code> 파일 수정 후 개발 서버 재시작
+          초기값은 <code>.env</code> 파일의 설정을 따릅니다.
         </p>
-        <div class="autosave-grid">
-          <div class="autosave-row">
-            <span class="autosave-key">VITE_AUTOSAVE_ENABLED</span>
-            <span class="autosave-val" :class="autosaveEnabled ? 'val-on' : 'val-off'">
-              {{ autosaveEnabled ? 'true (켜짐)' : 'false (꺼짐)' }}
-            </span>
-          </div>
-          <div class="autosave-row">
-            <span class="autosave-key">VITE_AUTOSAVE_INTERVAL</span>
-            <span class="autosave-val val-on">{{ autosaveMinutes }}분</span>
-          </div>
+
+        <div class="setting-item">
+          <span class="setting-name">자동 임시 저장 사용</span>
+          <label class="toggle">
+            <input type="checkbox" :checked="settings.autosaveEnabled"
+              @change="settings.setAutosaveEnabled($event.target.checked)">
+            <span class="slider"></span>
+          </label>
         </div>
+
+        <div class="setting-item" :class="{ 'disabled-item': !settings.autosaveEnabled }">
+          <span class="setting-name">저장 주기</span>
+          <select :value="settings.autosaveMinutes" @change="settings.setAutosaveMinutes(Number($event.target.value))"
+            class="input select" :disabled="!settings.autosaveEnabled">
+            <option :value="1">1분마다</option>
+            <option :value="3">3분마다</option>
+            <option :value="5">5분마다</option>
+            <option :value="10">10분마다</option>
+            <option :value="30">30분마다</option>
+          </select>
+        </div>
+
         <p class="settings-desc" style="margin-top:8px">
-          주기 선택: <code>1</code> / <code>3</code> / <code>5</code> / <code>10</code> / <code>30</code> (분)<br/>
           즉시 저장: <kbd>Ctrl</kbd> + <kbd>S</kbd>
         </p>
       </div>
 
-      <!-- 아이패드 -->
+      <!-- Drive 폴더 및 바로가기 -->
       <div class="settings-section">
-        <label class="settings-label">아이패드에서 사용하기</label>
-        <p class="settings-desc">
-          1. 아이패드 Safari에서 이 앱에 접속<br/>
-          2. 공유 버튼 → <strong>홈 화면에 추가</strong><br/>
-          3. 아이콘 탭 → 풀스크린 앱으로 실행
-        </p>
+        <label class="settings-label">Google Drive 연동</label>
+        <p class="settings-desc">소설 파일이 저장되는 루트 폴더 및 웹 드라이브 바로가기</p>
+
+        <div class="setting-item" style="justify-content: flex-start; gap: 12px; align-items: center;">
+          <span
+            style="font-family: 'Outfit', monospace; font-size: 15px; font-weight: 600; color: var(--accent); background: var(--bg-hover); padding: 4px 8px; border-radius: 4px; letter-spacing: 0.5px;">
+            {{ folderName }}
+          </span>
+          <span v-if="drive.rootFolderId" style="font-size: 11px; color: var(--success); font-weight: 600;">✓ 연결됨</span>
+          <span v-else style="font-size: 11px; color: var(--danger); font-weight: 600;">미연결</span>
+
+          <a v-if="drive.rootFolderId" :href="`https://drive.google.com/drive/folders/${drive.rootFolderId}`"
+            target="_blank" class="btn btn-ghost settings-link" style="padding: 4px 8px; margin-left: auto;">
+            📁 웹에서 열기 →
+          </a>
+        </div>
       </div>
 
       <div class="modal-footer">
@@ -171,15 +154,15 @@ const autosaveMinutes = computed(() => Number(import.meta.env.VITE_AUTOSAVE_INTE
 
 // 커스텀 색상 편집 항목 (변수명 → 한국어 라벨)
 const COLOR_LABELS = {
-  '--bg-base':       '배경 기본색',
-  '--bg-surface':    '사이드바/툴바',
-  '--bg-elevated':   '드롭다운 배경',
-  '--bg-hover':      '호버 배경',
-  '--accent':        '포인트 색',
-  '--accent-soft':   '포인트 연한 색',
-  '--text-primary':  '본문 글자색',
-  '--text-secondary':'보조 글자색',
-  '--border':        '테두리 색',
+  '--bg-base': '배경 기본색',
+  '--bg-surface': '사이드바/툴바',
+  '--bg-elevated': '드롭다운 배경',
+  '--bg-hover': '호버 배경',
+  '--accent': '포인트 색',
+  '--accent-soft': '포인트 연한 색',
+  '--text-primary': '본문 글자색',
+  '--text-secondary': '보조 글자색',
+  '--border': '테두리 색',
 }
 
 // hex 직접 입력 처리 (#xxxxxx 검증)
@@ -194,15 +177,15 @@ function onHexInput(key, val) {
 function resetCustomColors() {
   for (const key of Object.keys(COLOR_LABELS)) {
     const darkDefaults = {
-      '--bg-base':       '#0f0f1a',
-      '--bg-surface':    '#1a1a2e',
-      '--bg-elevated':   '#16213e',
-      '--bg-hover':      '#1e2a45',
-      '--accent':        '#7c6af4',
-      '--accent-soft':   '#9d8ff7',
-      '--text-primary':  '#e8e8f0',
-      '--text-secondary':'#8888aa',
-      '--border':        '#2a2a45',
+      '--bg-base': '#0f0f1a',
+      '--bg-surface': '#1a1a2e',
+      '--bg-elevated': '#16213e',
+      '--bg-hover': '#1e2a45',
+      '--accent': '#7c6af4',
+      '--accent-soft': '#9d8ff7',
+      '--text-primary': '#e8e8f0',
+      '--text-secondary': '#8888aa',
+      '--border': '#2a2a45',
     }
     settings.setCustomColor(key, darkDefaults[key])
   }
@@ -215,13 +198,34 @@ function resetCustomColors() {
   padding-bottom: 20px;
   border-bottom: 1px solid var(--border-soft);
 }
-.settings-section:last-of-type { border-bottom: none; margin-bottom: 0; }
-.settings-label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
-.settings-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.7; margin-bottom: 8px; }
-.settings-value {
-  display: flex; align-items: center; gap: 10px;
-  font-size: 13px; color: var(--text-muted);
+
+.settings-section:last-of-type {
+  border-bottom: none;
+  margin-bottom: 0;
 }
+
+.settings-label {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.settings-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  margin-bottom: 8px;
+}
+
+.settings-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .folder-badge {
   padding: 2px 8px;
   background: var(--accent-glow);
@@ -230,16 +234,27 @@ function resetCustomColors() {
   font-size: 11px;
   font-weight: 600;
 }
-.settings-link { text-decoration: none; font-size: 13px; }
+
+.settings-link {
+  text-decoration: none;
+  font-size: 13px;
+}
 
 /* 자동저장 상태 표 */
-.autosave-grid { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.autosave-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
 .autosave-row {
   display: flex;
   align-items: center;
   gap: 12px;
   font-size: 12px;
 }
+
 .autosave-key {
   font-family: monospace;
   color: var(--text-muted);
@@ -249,9 +264,18 @@ function resetCustomColors() {
   font-size: 11px;
   flex-shrink: 0;
 }
-.autosave-val { font-weight: 600; }
-.val-on { color: var(--success); }
-.val-off { color: var(--danger); }
+
+.autosave-val {
+  font-weight: 600;
+}
+
+.val-on {
+  color: var(--success);
+}
+
+.val-off {
+  color: var(--danger);
+}
 
 code {
   font-family: monospace;
@@ -261,6 +285,7 @@ code {
   font-size: 11px;
   color: var(--accent-soft);
 }
+
 kbd {
   display: inline-block;
   padding: 1px 6px;
@@ -279,8 +304,17 @@ kbd {
   margin-bottom: 12px;
   gap: 12px;
 }
-.setting-item:last-child { margin-bottom: 0; }
-.setting-name { font-size: 13px; color: var(--text-primary); font-weight: 500; min-width: 80px; }
+
+.setting-item:last-child {
+  margin-bottom: 0;
+}
+
+.setting-name {
+  font-size: 13px;
+  color: var(--text-primary);
+  font-weight: 500;
+  min-width: 80px;
+}
 
 .select {
   padding: 6px 10px;
@@ -295,6 +329,7 @@ kbd {
   gap: 6px;
   flex: 1;
 }
+
 .size-btn {
   font-size: 11px;
   padding: 4px;
@@ -308,7 +343,12 @@ kbd {
   justify-content: center;
   flex-shrink: 0;
 }
-.size-btn:hover { background: var(--bg-hover); border-color: var(--border); }
+
+.size-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
 .size-slider {
   flex: 1;
   appearance: none;
@@ -319,6 +359,7 @@ kbd {
   outline: none;
   cursor: pointer;
 }
+
 .size-slider::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
@@ -329,6 +370,7 @@ kbd {
   cursor: pointer;
   box-shadow: 0 0 6px var(--accent-glow);
 }
+
 .size-badge {
   font-size: 12px;
   font-weight: 600;
@@ -346,12 +388,14 @@ kbd {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-soft);
 }
+
 .custom-colors-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 12px;
 }
+
 .custom-colors-title {
   font-size: 12px;
   font-weight: 600;
@@ -359,31 +403,37 @@ kbd {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
+
 .btn-sm {
   padding: 3px 8px;
   font-size: 11px;
 }
+
 .color-grid {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+
 .color-item {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+
 .color-label {
   font-size: 12px;
   color: var(--text-secondary);
   flex: 1;
   min-width: 90px;
 }
+
 .color-inputs {
   display: flex;
   align-items: center;
   gap: 6px;
 }
+
 .color-picker {
   appearance: none;
   -webkit-appearance: none;
@@ -397,8 +447,15 @@ kbd {
   background: transparent;
   flex-shrink: 0;
 }
-.color-picker::-webkit-color-swatch-wrapper { padding: 0; }
-.color-picker::-webkit-color-swatch { border: 1px solid var(--border); border-radius: 5px; }
+
+.color-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-picker::-webkit-color-swatch {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
 
 .hex-input {
   width: 82px;
@@ -412,5 +469,60 @@ kbd {
   outline: none;
   transition: border-color var(--transition);
 }
-.hex-input:focus { border-color: var(--accent); }
+
+.hex-input:focus {
+  border-color: var(--accent);
+}
+
+/* Toggle Switch Styles */
+.toggle {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: var(--border);
+  transition: .4s;
+  border-radius: 20px;
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 16px;
+  width: 16px;
+  left: 2px;
+  bottom: 2px;
+  background-color: white;
+  transition: .4s;
+  border-radius: 50%;
+}
+
+input:checked+.slider {
+  background-color: var(--success);
+}
+
+input:checked+.slider:before {
+  transform: translateX(20px);
+}
+
+.disabled-item {
+  opacity: 0.5;
+  pointer-events: none;
+}
 </style>

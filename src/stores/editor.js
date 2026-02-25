@@ -1,13 +1,11 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useDriveStore } from './drive'
+import { useSettingsStore } from './settings'
 import { marked } from 'marked'
 import TurndownService from 'turndown'
 
 const DRAFT_KEY = 'novel_draft_'
-const AUTOSAVE_ENABLED = import.meta.env.VITE_AUTOSAVE_ENABLED !== 'false'
-const AUTOSAVE_MINUTES = Number(import.meta.env.VITE_AUTOSAVE_INTERVAL) || 3
-const AUTOSAVE_INTERVAL = AUTOSAVE_MINUTES * 60 * 1000
 
 marked.setOptions({ breaks: true, gfm: true })
 
@@ -36,6 +34,8 @@ export const useEditorStore = defineStore('editor', () => {
     const isLoadingFile = ref(false)  // 파일 로드 중 표시용
     const lastSaved = ref(null)
     let autoSaveTimer = null
+
+    const settings = useSettingsStore()
 
     function draftKey(fileId) { return DRAFT_KEY + fileId }
 
@@ -93,12 +93,16 @@ export const useEditorStore = defineStore('editor', () => {
     }
 
     function _startAutoSave() {
-        if (!AUTOSAVE_ENABLED) return
         if (autoSaveTimer) clearInterval(autoSaveTimer)
+        if (!settings.autosaveEnabled) return
+        const interval = settings.autosaveMinutes * 60 * 1000
         autoSaveTimer = setInterval(() => {
             if (isDirty.value) saveToDrive()
-        }, AUTOSAVE_INTERVAL)
+        }, interval)
     }
+
+    watch(() => settings.autosaveEnabled, _startAutoSave)
+    watch(() => settings.autosaveMinutes, _startAutoSave)
 
     function toggleFocusMode() {
         isFocusMode.value = !isFocusMode.value

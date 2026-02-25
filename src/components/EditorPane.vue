@@ -1,9 +1,6 @@
 <template>
-  <div
-    class="editor-pane"
-    :class="{ 'is-loading': isLocked, 'is-active': isActive }"
-    @click.capture="$emit('activate')"
-  >
+  <div class="editor-pane" :class="{ 'is-loading': isLocked, 'is-active': isActive }"
+    @click.capture="$emit('activate')">
     <!-- 파일 로딩 오버레이 -->
     <div class="loading-overlay" v-if="pane.isLoadingFile">
       <span class="spin loading-icon">⟳</span>
@@ -19,15 +16,8 @@
 
       <!-- 파일명 인라인 수정 -->
       <template v-if="editingTitle">
-        <input
-          ref="titleInputRef"
-          v-model="titleDraft"
-          class="title-input"
-          @keyup.enter="commitTitle"
-          @keyup.esc="cancelTitle"
-          @blur="commitTitle"
-          :disabled="isLocked"
-        />
+        <input ref="titleInputRef" v-model="titleDraft" class="title-input" @keyup.enter="commitTitle"
+          @keyup.esc="cancelTitle" @blur="commitTitle" :disabled="isLocked" />
       </template>
       <span v-else class="pane-title" @click="startEditTitle" title="클릭하여 파일명 수정">
         {{ displayName(pane.currentFile.name) }}
@@ -41,7 +31,9 @@
       <button class="btn-icon align-btn" @click="cycleAlign" :title="`정렬: ${alignLabel}`" :disabled="isLocked">
         {{ alignIcon }}
       </button>
-      <select :value="pane.fontFamily" @change="pane.setFont($event.target.value)" class="select-font" :disabled="isLocked">
+      <select :value="pane.fontFamily" @change="pane.setFont($event.target.value)" class="select-font"
+        :disabled="isLocked">
+        <option value="outfit">아웃핏</option>
         <option value="serif">명조</option>
         <option value="sans">고딕</option>
         <option value="nanum">나눔</option>
@@ -52,35 +44,28 @@
         <button class="btn-icon size-btn" @click="pane.setFontSize(pane.fontSize + 5)" :disabled="isLocked">A+</button>
       </div>
 
-      <button
-        class="btn btn-primary save-btn"
-        @click="pane.saveToDrive()"
+      <button class="btn btn-primary save-btn" @click="pane.saveToDrive()"
         :disabled="pane.saveStatus === 'saved' || pane.saveStatus === 'saving' || isLocked"
-        :class="{ 'is-saving': pane.saveStatus === 'saving' }"
-      >
+        :class="{ 'is-saving': pane.saveStatus === 'saving' }">
         <span v-if="pane.saveStatus === 'saving'" class="spin save-spin">⟳</span>
         <span v-else>💾</span>
         <span class="save-label">{{ pane.saveStatus === 'saving' ? '저장 중' : '저장' }}</span>
       </button>
 
       <!-- 분할 닫기 버튼 -->
-      <button v-if="splitMode && closable" class="btn-icon close-btn" @click.stop="$emit('close')" title="패널 닫기">✕</button>
+      <button v-if="splitMode && closable" class="btn-icon close-btn" @click.stop="$emit('close')"
+        title="패널 닫기">✕</button>
     </div>
 
     <!-- 파일 없을 때 빈 상태 -->
     <div class="pane-empty" v-if="!pane.currentFile">
       <div class="empty-icon">📄</div>
-      <p class="empty-hint">사이드바에서 파일을 선택하세요<br/><span class="badge-idle-hint">← 이 패널이 활성 상태일 때</span></p>
+      <p class="empty-hint">사이드바에서 파일을 선택하세요<br /><span class="badge-idle-hint">← 이 패널이 활성 상태일 때</span></p>
     </div>
 
     <!-- Editor Area -->
-    <div
-      v-else
-      class="pane-scroll"
-      :style="{ '--pane-font': fontVar, '--pane-size-ratio': pane.fontSize }"
-      @keydown.ctrl.s.prevent="pane.saveToDrive()"
-      @keydown.meta.s.prevent="pane.saveToDrive()"
-    >
+    <div v-else class="pane-scroll" :style="{ '--pane-font': fontVar, '--pane-size-ratio': pane.fontSize }"
+      @keydown.ctrl.s.prevent="pane.saveToDrive()" @keydown.meta.s.prevent="pane.saveToDrive()">
       <div class="pane-inner" :class="`align-${pane.editorAlign}`">
         <editor-content :editor="tiptap" class="pane-content" />
       </div>
@@ -88,27 +73,27 @@
 
     <!-- 패널 하단 글자수 -->
     <div class="status-bar" v-if="pane.currentFile">
-    <!-- Save status -->
-    <div class="status-item" :class="'status-' + pane.saveStatus">
-      <span v-if="pane.saveStatus === 'saving'" class="spin">⟳</span>
-      <span class="status-dot" v-else></span>
-      {{ statusLabel }}
-      <span v-if="pane.saveStatus === 'saved' && pane.lastSaved" class="save-time">
-        {{ formatTime(pane.lastSaved) }}
-      </span>
-    </div>
+      <!-- Save status -->
+      <div class="status-item" :class="'status-' + pane.saveStatus">
+        <span v-if="pane.saveStatus === 'saving'" class="spin">⟳</span>
+        <span class="status-dot" v-else></span>
+        {{ statusLabel }}
+        <span v-if="pane.saveStatus === 'saved' && pane.lastSaved" class="save-time">
+          {{ formatTime(pane.lastSaved) }}
+        </span>
+      </div>
 
-    <div class="status-spacer"></div>
+      <div class="status-spacer"></div>
 
-    <!-- Character counts -->
-    <div class="status-item">
-      공백 포함 <strong>{{ charCount.toLocaleString() }}</strong>자
+      <!-- Character counts -->
+      <div class="status-item">
+        공백 포함 <strong>{{ charCount.toLocaleString() }}</strong>자
+      </div>
+      <div class="status-divider">|</div>
+      <div class="status-item">
+        공백 제외 <strong>{{ charCountNoSpace.toLocaleString() }}</strong>자
+      </div>
     </div>
-    <div class="status-divider">|</div>
-    <div class="status-item">
-      공백 제외 <strong>{{ charCountNoSpace.toLocaleString() }}</strong>자
-    </div>
-  </div>
   </div>
 </template>
 
@@ -166,15 +151,15 @@ function closeFile() {
     const tempStr = localStorage.getItem(`novel_temp_${props.pane.currentFile.id}`)
     if (tempStr) {
       console.log('tempStr:', tempStr)
-       if (!confirm('저장하지 않은 (임시본) 내용이 있을 수 있습니다. 정말 닫으시겠습니까?')) {
-         return
-       }
+      if (!confirm('저장하지 않은 (임시본) 내용이 있을 수 있습니다. 정말 닫으시겠습니까?')) {
+        return
+      }
     }
   }
 
   // 닫기로 결정했으면 해당 파일의 Temp 저장소도 깨끗하게 비워주기
   localStorage.removeItem(`novel_temp_${props.pane.currentFile.id}`)
-  
+
   props.pane.currentFile = null
   props.pane.content = ''
 }
@@ -191,7 +176,7 @@ function cycleAlign() {
 }
 
 // ─── CSS 폰트 변수 ───
-const FONTS = { serif: "'Noto Serif KR', serif", sans: "'Noto Sans KR', sans-serif", nanum: "'Nanum Myeongjo', serif" }
+const FONTS = { outfit: "'Outfit', 'Noto Sans KR', sans-serif", serif: "'Noto Serif KR', serif", sans: "'Noto Sans KR', sans-serif", nanum: "'Nanum Myeongjo', serif" }
 const fontVar = computed(() => FONTS[props.pane.fontFamily] || FONTS.serif)
 
 // ─── Tiptap ───
@@ -271,7 +256,10 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   transition: opacity var(--transition), box-shadow 0.2s;
   border-right: 1px solid var(--border-soft);
 }
-.editor-pane:last-child { border-right: none; }
+
+.editor-pane:last-child {
+  border-right: none;
+}
 
 /* 활성 패널 강조 테두리 */
 .editor-pane.is-active {
@@ -285,12 +273,28 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 
 /* 로딩 오버레이 */
 .loading-overlay {
-  position: absolute; inset: 0; z-index: 10;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 12px; background: rgba(0,0,0,0.15); backdrop-filter: blur(1px);
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(1px);
 }
-.loading-icon { font-size: 28px; color: var(--accent-soft); }
-.loading-text { font-size: 13px; color: var(--accent-soft); font-weight: 500; }
+
+.loading-icon {
+  font-size: 28px;
+  color: var(--accent-soft);
+}
+
+.loading-text {
+  font-size: 13px;
+  color: var(--accent-soft);
+  font-weight: 500;
+}
 
 /* 툴바 안 활성 배지 chip */
 .pane-badge-chip {
@@ -300,48 +304,127 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   flex-shrink: 0;
   white-space: nowrap;
 }
-.badge-active { background: var(--accent); color: #fff; }
-.badge-idle { background: var(--bg-hover); color: var(--text-muted); }
+
+.badge-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.badge-idle {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
 
 /* 패널 툴바 */
 .pane-toolbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 0 12px; height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 44px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
   flex-shrink: 0;
 }
+
 .pane-title {
-  font-size: 13px; font-weight: 500;
+  font-size: 13px;
+  font-weight: 500;
   font-family: 'Noto Serif KR', serif;
   color: var(--text-primary);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  max-width: 180px; cursor: pointer;
-  padding: 2px 5px; border-radius: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 3px;
   transition: background var(--transition);
 }
-.pane-title:hover { background: var(--bg-hover); }
-.dirty-dot { color: var(--warning); font-size: 8px; vertical-align: super; margin-left: 2px; }
-.file-close-btn { font-size: 11px; color: var(--text-muted); padding: 4px; margin-left: 2px; flex-shrink: 0; }
-.file-close-btn:hover { color: var(--danger); }
-.title-input {
-  font-size: 13px; font-family: 'Noto Serif KR', serif;
-  color: var(--text-primary); background: var(--bg-base);
-  border: 1px solid var(--accent); border-radius: 3px;
-  padding: 2px 6px; outline: none; width: 160px;
-}
-.pane-toolbar-spacer { flex: 1; }
 
-.align-btn { font-size: 15px; width: 26px; height: 26px; flex-shrink: 0; }
-.select-font {
-  padding: 3px 6px; font-size: 11px;
-  border: 1px solid var(--border-soft); background: var(--bg-hover);
-  color: var(--text-primary); border-radius: 3px; cursor: pointer; outline: none;
+.pane-title:hover {
+  background: var(--bg-hover);
 }
-.select-font:disabled, .size-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.font-size-control { display: flex; align-items: center; gap: 3px; }
-.size-btn { font-size: 10px; width: 22px; height: 22px; border: 1px solid var(--border-soft); }
-.size-val { font-size: 11px; color: var(--text-secondary); min-width: 32px; text-align: center; }
+
+.dirty-dot {
+  color: var(--warning);
+  font-size: 8px;
+  vertical-align: super;
+  margin-left: 2px;
+}
+
+.file-close-btn {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 4px;
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+
+.file-close-btn:hover {
+  color: var(--danger);
+}
+
+.title-input {
+  font-size: 13px;
+  font-family: 'Noto Serif KR', serif;
+  color: var(--text-primary);
+  background: var(--bg-base);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 2px 6px;
+  outline: none;
+  width: 160px;
+}
+
+.pane-toolbar-spacer {
+  flex: 1;
+}
+
+.align-btn {
+  font-size: 15px;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.select-font {
+  padding: 3px 6px;
+  font-size: 11px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-radius: 3px;
+  cursor: pointer;
+  outline: none;
+}
+
+.select-font:disabled,
+.size-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.font-size-control {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.size-btn {
+  font-size: 10px;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-soft);
+}
+
+.size-val {
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 32px;
+  text-align: center;
+}
+
 .save-btn {
   padding: 5px 10px;
   font-size: 12px;
@@ -352,36 +435,85 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   min-width: 64px;
   justify-content: center;
 }
-.save-btn.is-saving { opacity: 0.85; }
-.save-spin { font-size: 14px; }
-.save-label { font-size: 12px; }
-.close-btn { color: var(--text-muted); margin-left: 4px; flex-shrink: 0; }
-.close-btn:hover { color: var(--danger); }
+
+.save-btn.is-saving {
+  opacity: 0.85;
+}
+
+.save-spin {
+  font-size: 14px;
+}
+
+.save-label {
+  font-size: 12px;
+}
+
+.close-btn {
+  color: var(--text-muted);
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.close-btn:hover {
+  color: var(--danger);
+}
 
 /* 빈 상태 */
 .pane-empty {
-  flex: 1; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  gap: 10px; color: var(--text-muted);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-muted);
 }
-.empty-icon { font-size: 40px; opacity: 0.4; }
-.empty-hint { font-size: 13px; text-align: center; line-height: 1.8; color: var(--text-secondary); }
-.badge-idle-hint { font-size: 11px; color: var(--text-muted); }
+
+.empty-icon {
+  font-size: 40px;
+  opacity: 0.4;
+}
+
+.empty-hint {
+  font-size: 13px;
+  text-align: center;
+  line-height: 1.8;
+  color: var(--text-secondary);
+}
+
+.badge-idle-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
 
 /* 에디터 스크롤 */
 .pane-scroll {
-  flex: 1; overflow-y: auto; display: flex;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
   --pane-font: 'Noto Serif KR', serif;
   --pane-size-ratio: 100;
 }
+
 .pane-inner {
   width: 100%;
   max-width: var(--editor-max-width, 720px);
   padding: 0 20px 80px;
 }
-.pane-inner.align-center { margin: 0 auto; }
-.pane-inner.align-left   { margin-left: 0; margin-right: auto; }
-.pane-inner.align-right  { margin-left: auto; margin-right: 0; }
+
+.pane-inner.align-center {
+  margin: 0 auto;
+}
+
+.pane-inner.align-left {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.pane-inner.align-right {
+  margin-left: auto;
+  margin-right: 0;
+}
 
 /* 패널 고유 폰트/글자크기 적용 */
 .pane-content :deep(.ProseMirror) {
@@ -390,7 +522,10 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   line-height: 2;
   outline: none;
 }
-.pane-content :deep(.ProseMirror p) { margin: 0.6em 0; }
+
+.pane-content :deep(.ProseMirror p) {
+  margin: 0.6em 0;
+}
 
 /* 하단 상태바 */
 .status-bar {
@@ -405,9 +540,21 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   color: var(--text-muted);
   flex-shrink: 0;
 }
-.status-spacer { flex: 1; }
-.status-item { display: flex; align-items: center; gap: 5px; }
-.status-divider { color: var(--border); }
+
+.status-spacer {
+  flex: 1;
+}
+
+.status-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.status-divider {
+  color: var(--border);
+}
+
 .save-time {
   font-size: 11px;
   color: var(--text-muted);
@@ -415,12 +562,25 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 }
 
 .status-dot {
-  width: 7px; height: 7px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: currentColor;
 }
-.status-saved { color: var(--success); }
-.status-saving { color: var(--accent-soft); }
-.status-unsaved { color: var(--warning); }
-.status-error { color: var(--danger); }
+
+.status-saved {
+  color: var(--success);
+}
+
+.status-saving {
+  color: var(--accent-soft);
+}
+
+.status-unsaved {
+  color: var(--warning);
+}
+
+.status-error {
+  color: var(--danger);
+}
 </style>

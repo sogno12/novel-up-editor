@@ -58,6 +58,7 @@ const THEMES = {
 }
 
 const FONTS = {
+    outfit: "'Outfit', 'Noto Sans KR', sans-serif",
     serif: "'Noto Serif KR', serif",
     sans: "'Noto Sans KR', sans-serif",
     nanum: "'Nanum Myeongjo', serif",
@@ -68,6 +69,9 @@ export const useSettingsStore = defineStore('settings', () => {
     const saved = (() => {
         try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {} } catch { return {} }
     })()
+
+    const autosaveEnabled = ref(saved.autosaveEnabled ?? (import.meta.env.VITE_AUTOSAVE_ENABLED !== 'false'))
+    const autosaveMinutes = ref(saved.autosaveMinutes ?? (Number(import.meta.env.VITE_AUTOSAVE_INTERVAL) || 3))
 
     const theme = ref(saved.theme || 'dark')
     const fontFamily = ref(saved.fontFamily || 'serif')
@@ -160,6 +164,16 @@ export const useSettingsStore = defineStore('settings', () => {
         save()
     }
 
+    function setAutosaveEnabled(e) {
+        autosaveEnabled.value = e
+        save()
+    }
+
+    function setAutosaveMinutes(m) {
+        autosaveMinutes.value = m
+        save()
+    }
+
     function save() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             theme: theme.value,
@@ -168,12 +182,14 @@ export const useSettingsStore = defineStore('settings', () => {
             editorWidth: editorWidth.value,
             editorAlign: editorAlign.value,
             customColors: customColors.value,
+            autosaveEnabled: autosaveEnabled.value,
+            autosaveMinutes: autosaveMinutes.value,
         }))
     }
 
     return {
-        theme, fontFamily, fontSize, customColors, editorWidth, editorAlign,
-        applyAll, setTheme, setFont, setFontSize, setCustomColor, setEditorWidth, setEditorAlign,
+        theme, fontFamily, fontSize, customColors, editorWidth, editorAlign, autosaveEnabled, autosaveMinutes,
+        applyAll, setTheme, setFont, setFontSize, setCustomColor, setEditorWidth, setEditorAlign, setAutosaveEnabled, setAutosaveMinutes,
         THEMES: Object.keys(THEMES),
         FONTS: Object.keys(FONTS),
     }
