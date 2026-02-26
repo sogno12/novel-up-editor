@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useAuthStore } from './auth'
+import { useLocalStore } from './local'
 
 const BASE = 'https://www.googleapis.com/drive/v3'
 const UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3'
@@ -21,17 +22,16 @@ export const useDriveStore = defineStore('drive', () => {
 
     // 공통 통신 래퍼 함수 (모든 구글 API는 이 함수를 통과합니다)
     async function fetchWithAuth(url, options = {}) {
-        options.headers = options.headers || {}
-        options.headers['Authorization'] = authHeader()
+        const fetchOptions = { ...options }
+        fetchOptions.headers = { ...(options.headers || {}) }
+        fetchOptions.headers['Authorization'] = authHeader()
 
-        // FormData가 아닐 때, 명시된 Content-Type이 없으면 기본값(json) 지정
-        if (!(options.body instanceof window.FormData) && !options.headers['Content-Type']) {
-            options.headers['Content-Type'] = 'application/json'
+        if (!(fetchOptions.body instanceof window.FormData) && !fetchOptions.headers['Content-Type']) {
+            fetchOptions.headers['Content-Type'] = 'application/json'
         }
 
-        const res = await fetch(url, options)
+        const res = await fetch(url, fetchOptions)
 
-        // 🚨 401 에러 통합 처리!
         if (res.status === 401 || res.status === 403) {
             console.warn('구글 토큰이 만료되었거나 권한이 없습니다. 로그아웃 처리 대기.')
             const auth = useAuthStore()
@@ -39,7 +39,6 @@ export const useDriveStore = defineStore('drive', () => {
             throw new Error('TOKEN_EXPIRED')
         }
 
-        // 다른 에러들 처리
         if (!res.ok) {
             const errorData = await res.json().catch(() => ({}))
             throw new Error(errorData.error?.message || `API_ERROR: ${res.status}`)
@@ -48,7 +47,6 @@ export const useDriveStore = defineStore('drive', () => {
         return res
     }
 
-    // 루트 폴더(NovelUp) 찾기 또는 생성
     async function findOrCreateRootFolder() {
         const name = import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp'
         const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
@@ -61,7 +59,6 @@ export const useDriveStore = defineStore('drive', () => {
         }
         const createRes = await fetchWithAuth(`${BASE}/files`, {
             method: 'POST',
-            headers: headers(),
             body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
         })
         const folder = await createRes.json()
@@ -69,24 +66,62 @@ export const useDriveStore = defineStore('drive', () => {
         return folder.id
     }
 
-    // 소설 목록(서브폴더) 불러오기
-    async function listNovels() {
+    // [초고속 로딩 지원] 오프라인 퍼스트 소설 목록 로딩 (로컬 DB 전용)
+    async function listNovelsLocal() {
+        console.log('[Drive] listNovelsLocal()')
         isLoading.value = true
         error.value = null
+
+        const localStore = useLocalStore()
+
         try {
+            // 1. 오프라인 퍼스트: 로컬 DB에서 즉각 로드
+            const localNovels = await localStore.getNovelsLocal()
+            if (localNovels && localNovels.length > 0) {
+                novels.value = localNovels
+
+                // 설정된 소설이 없으면 첫번째 선택
+                if (!currentNovel.value) {
+                    await selectNovel(novels.value[0])
+                }
+            }
+        } catch (e) {
+            console.warn('[Drive] listNovelsLocal exception (Network issue / Offline mode):', e)
+        } finally {
+            isLoading.value = false
+        }
+    }
+
+    // [명시적 동기화 지원] 구글 드라이브 리프레시 전용 함수
+    async function listNovelsRemote() {
+        console.log('[Drive] listNovelsRemote()')
+        const auth = useAuthStore()
+
+        // 구글 로그인이 안되어있거나 토큰 만료면 중단
+        if (!auth.isLoggedIn || auth.isExpired) {
+            throw new Error('TOKEN_EXPIRED')
+        }
+
+        isLoading.value = true
+        error.value = null
+        const localStore = useLocalStore()
+
+        try {
+            // 2. 백그라운드 구글 드라이브 조회
             await findOrCreateRootFolder()
             const q = encodeURIComponent(`'${rootFolderId.value}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`)
             const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=name`)
             const data = await res.json()
-            novels.value = (data.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+            const fetched = (data.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+            novels.value = fetched
+            await localStore.saveNovelsLocal(fetched)
 
             if (currentNovel.value) {
-                // 이미 소설 선택 중이면 → 파일 목록만 새로고침 (Drive 직접 삭제 반영)
                 const stillExists = novels.value.find(n => n.id === currentNovel.value.id)
                 if (stillExists) {
                     await listFiles(currentNovel.value.id)
                 } else {
-                    // 현재 소설이 삭제됐을 경우 첫 번째로 전환
                     currentNovel.value = null
                     files.value = []
                     if (novels.value.length > 0) await selectNovel(novels.value[0])
@@ -95,34 +130,105 @@ export const useDriveStore = defineStore('drive', () => {
                 await selectNovel(novels.value[0])
             }
         } catch (e) {
-            console.error('[Drive] listNovels exception:', e)
-            error.value = e.message
+            console.error('[Drive] listNovelsRemote exception:', e)
+            throw e // 이 에러를 받아 catch문에서 UI 처리가 가능하도록 던집니다
         } finally {
             isLoading.value = false
         }
     }
 
-    // 소설 선택 → 해당 폴더의 화 목록 로드
-    async function selectNovel(novel) {
-        currentNovel.value = novel
-        files.value = []
-        await listFiles(novel.id)
+    // 하위 호환성을 유지하기 위한 기존 통합 listNovels 함수 (앱 초기 로딩 시 사용)
+    async function listNovels() {
+        console.log('[Drive] listNovels()')
+        await listNovelsLocal()
+
+        const auth = useAuthStore()
+        if (auth.isLoggedIn && !auth.isExpired) {
+            await listNovelsRemote()
+        }
     }
 
-    // 선택된 소설 내 화(.md 파일) 목록 불러오기
+    async function selectNovel(novel) {
+        currentNovel.value = { ...novel }
+        files.value = []
+        await listFiles(novel.id)
+        const localStore = useLocalStore()
+        await localStore.saveNovelsLocal(novels.value) // 혹시 모를 로컬DB 메타 동기화
+    }
+
+    // [초고속 로딩 지원] 오프라인 퍼스트 화 목록 로딩 및 메타데이터 대조
     async function listFiles(folderId) {
         isLoadingFiles.value = true
         error.value = null
+
+        const id = folderId || currentNovel.value?.id
+        if (!id) {
+            isLoadingFiles.value = false
+            return
+        }
+
+        const localStore = useLocalStore()
+        const auth = useAuthStore()
+
         try {
-            const id = folderId || currentNovel.value?.id
-            if (!id) return
+            // 1. 오프라인 퍼스트: 로컬 캐시에서 해당 소설에 속한 파일만 뿌리기
+            const allLocalFiles = await localStore.getAllFilesLocal()
+            const uiFiles = allLocalFiles.filter(f => f.novelId === id)
+            files.value = uiFiles
+
+            if (!auth.isLoggedIn || auth.isExpired) {
+                return
+            }
+
+            // 2. 백그라운드 구글 드라이브 메타데이터 조회
             const q = encodeURIComponent(`'${id}' in parents and name contains '.md' and trashed=false`)
             const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,modifiedTime,size)&orderBy=name&pageSize=500`)
             const data = await res.json()
-            files.value = (data.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+            const cloudFiles = (data.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+            // 3. 메타데이터 대조 (remote_newer 감지)
+            const updatedUiFiles = []
+
+            for (const cFile of cloudFiles) {
+                const lFile = allLocalFiles.find(f => f.id === cFile.id)
+                const cloudTime = new Date(cFile.modifiedTime).getTime()
+
+                if (!lFile) {
+                    // 외부 기기에서 새로 작성된 파일! (다운로드는 나중에 수동으로)
+                    const newMetaFile = {
+                        id: cFile.id,
+                        novelId: id,
+                        name: cFile.name,
+                        content: '',
+                        localModified: 0,
+                        syncStatus: 'remote_newer'
+                    }
+                    await localStore.saveFileLocal(newMetaFile)
+                    updatedUiFiles.push(newMetaFile)
+                } else {
+                    const localTime = lFile.localModified || 0
+
+                    if (lFile.syncStatus === 'synced' && cloudTime > localTime) {
+                        // 로컬 변경이 없었는데 밖에서 업데이트됨
+                        lFile.syncStatus = 'remote_newer'
+                        await localStore.saveFileLocal(lFile)
+                    }
+
+                    if (lFile.name !== cFile.name && lFile.syncStatus === 'synced') {
+                        lFile.name = cFile.name
+                        await localStore.saveFileLocal(lFile)
+                    }
+
+                    updatedUiFiles.push(lFile)
+                }
+            }
+
+            const offlineCreatedFiles = allLocalFiles.filter(f => f.novelId === id && f.syncStatus === 'local_unsynced' && !cloudFiles.find(c => c.id === f.id))
+
+            files.value = [...updatedUiFiles, ...offlineCreatedFiles].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
         } catch (e) {
-            console.error('[Drive] listFiles exception:', e)
-            error.value = e.message
+            console.warn('[Drive] listFiles exception (Network issue / Offline mode):', e)
         } finally {
             isLoadingFiles.value = false
         }
@@ -133,19 +239,42 @@ export const useDriveStore = defineStore('drive', () => {
         return await res.text()
     }
 
-    // 새 소설(서브폴더) 생성
     async function createNovel(name) {
-        if (!rootFolderId.value) await findOrCreateRootFolder()
-        const res = await fetchWithAuth(`${BASE}/files`, {
-            method: 'POST',
-            body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
-        })
-        const folder = await res.json()
-        await listNovels()
-        return folder
+        const auth = useAuthStore()
+        const localStore = useLocalStore()
+
+        // 1. 오프라인 퍼스트: 로컬에 먼저 소설 데이터 생성
+        const newNovelId = auth.isLoggedIn && !auth.isExpired
+            ? null // 온라인이면 구글 드라이브 ID를 받아서 쓸 것임
+            : `local_novel_${Date.now()}` // 오프라인이면 임시 ID 부여
+
+        let newFolder = { id: newNovelId, name: name, createdTime: new Date().toISOString() }
+
+        if (auth.isLoggedIn && !auth.isExpired) {
+            // 2. 온라인(동기화 켜짐): 구글 드라이브에 폴더 생성
+            if (!rootFolderId.value) await findOrCreateRootFolder()
+            try {
+                const res = await fetchWithAuth(`${BASE}/files`, {
+                    method: 'POST',
+                    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
+                })
+                newFolder = await res.json()
+            } catch (error) {
+                console.error('구글 드라이브 소설 생성 실패, 오프라인 모드로 폴더 생성 유지', error)
+                if (!newFolder.id) newFolder.id = `local_novel_${Date.now()}`
+            }
+        }
+
+        // 3. 만들어진 소설 정보를 최상단 리스트에 추가하고 로컬에 저장
+        novels.value.push(newFolder)
+        novels.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+        await localStore.saveNovelsLocal(novels.value)
+
+        // 새로 만든 소설 선택
+        await selectNovel(newFolder)
+        return newFolder
     }
 
-    // 로그 파일용: NovelUp_Logs.json (id 반환 또는 생성)
     async function getOrCreateLogFile() {
         if (!rootFolderId.value) await findOrCreateRootFolder()
         const q = encodeURIComponent(`name='NovelUp_Logs.json' and '${rootFolderId.value}' in parents and trashed=false`)
@@ -156,7 +285,6 @@ export const useDriveStore = defineStore('drive', () => {
             return data.files[0].id
         }
 
-        // 새로 생성
         const meta = { name: 'NovelUp_Logs.json', parents: [rootFolderId.value] }
         const createRes = await fetchWithAuth(`${BASE}/files`, {
             method: 'POST',
@@ -164,19 +292,16 @@ export const useDriveStore = defineStore('drive', () => {
         })
         const created = await createRes.json()
 
-        // 빈 배열 업로드
         await updateLogFile(created.id, [])
         return created.id
     }
 
-    // 로그 파일 읽기
     async function readLogFile(fileId) {
         const res = await fetchWithAuth(`${BASE}/files/${fileId}?alt=media`)
         if (!res.ok) return []
         return await res.json()
     }
 
-    // 로그 파일 덮어쓰기 (JSON)
     async function updateLogFile(fileId, logs) {
         const meta = { mimeType: 'application/json' }
         const form = new FormData()
@@ -188,24 +313,145 @@ export const useDriveStore = defineStore('drive', () => {
         })
     }
 
-    // 새 화(.md 파일) 생성
+    // === 수동 제어(오프라인 퍼스트) 관련 임포트된 함수들 === 
+
+    // 1화 파일 로컬 생성
     async function createFile(name) {
         if (!currentNovel.value) return
         if (!name.endsWith('.md')) name = name + '.md'
-        const meta = { name, parents: [currentNovel.value.id], mimeType: 'text/markdown' }
-        const form = new FormData()
-        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-        form.append('file', new Blob([''], { type: 'text/markdown' }))
-        const res = await fetchWithAuth(`${UPLOAD_BASE}/files?uploadType=multipart`, {
-            method: 'POST',
-            body: form
-        })
-        const file = await res.json()
-        await listFiles()
-        return file
+
+        const localStore = useLocalStore()
+
+        const tempId = 'local_' + Date.now()
+        const newFile = {
+            id: tempId,
+            novelId: currentNovel.value.id,
+            name: name,
+            content: '',
+            localModified: Date.now(),
+            syncStatus: 'local_unsynced'
+        }
+
+        await localStore.saveFileLocal(newFile)
+        files.value = [...files.value, newFile].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+        return newFile
+    }
+
+    // 이름 변경
+    async function renameFile(fileId, newName) {
+        if (!newName.trim()) return
+        if (!newName.endsWith('.md')) newName = newName.trim() + '.md'
+
+        const localStore = useLocalStore()
+        const lFile = await localStore.getFileLocal(fileId)
+        if (lFile) {
+            lFile.name = newName
+            lFile.syncStatus = 'local_unsynced'
+            lFile.localModified = Date.now()
+            await localStore.saveFileLocal(lFile)
+        }
+
+        const f = files.value.find(f => f.id === fileId)
+        if (f) f.name = newName
+        files.value = [...files.value].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+    }
+
+    async function deleteFile(fileId) {
+        // 일단 로컬에서만 지움. 실제 구글 삭제 연동은 양방향 동기화 구현 시 처리
+        const localStore = useLocalStore()
+        await localStore.deleteFileLocal(fileId)
+        files.value = files.value.filter(f => f.id !== fileId)
+    }
+
+    async function deleteNovel(novelId) {
+        const auth = useAuthStore()
+        if (!auth.isLoggedIn) return
+
+        await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
+        novels.value = novels.value.filter(n => n.id !== novelId)
+        if (currentNovel.value?.id === novelId) {
+            currentNovel.value = null
+            files.value = []
+        }
+
+        const localStore = useLocalStore()
+        const fetched = novels.value
+        await localStore.saveNovelsLocal(fetched)
+    }
+
+    // (명시적 통신) ☁️⬆️ 로컬 변경분을 구글 드라이브로 업로드 (Push)
+    async function pushFile(file) {
+        if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
+
+        try {
+            const localStore = useLocalStore()
+
+            if (file.id.startsWith('local_')) {
+                // 오프라인 상태에서 생성된 신규 파일 POST
+                const meta = { name: file.name, parents: [file.novelId], mimeType: 'text/markdown' }
+                const form = new FormData()
+                form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
+                form.append('file', new Blob([file.content || ''], { type: 'text/markdown' }))
+
+                const res = await fetchWithAuth(`${UPLOAD_BASE}/files?uploadType=multipart`, {
+                    method: 'POST',
+                    body: form
+                })
+                const cloudFile = await res.json()
+
+                const oldId = file.id
+                file.id = cloudFile.id
+                await localStore.deleteFileLocal(oldId)
+            } else {
+                // 기존 파일 내용 PATCH
+                await fetchWithAuth(`${UPLOAD_BASE}/files/${file.id}?uploadType=media`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'text/markdown' },
+                    body: file.content
+                })
+            }
+
+            file.syncStatus = 'synced'
+            await localStore.saveFileLocal(file)
+
+            const index = files.value.findIndex(f => f.id === file.id || (f.id !== file.id && f.name === file.name))
+            if (index !== -1) files.value[index] = file
+            files.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+        } catch (e) {
+            console.error('Push 실패:', e)
+            throw e
+        }
+    }
+
+    // (명시적 통신) ☁️⬇️ 구글 드라이브 원본 다운로드하여 로컬 덮어쓰기 (Pull)
+    async function pullFile(file) {
+        if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
+
+        try {
+            const localStore = useLocalStore()
+            const res = await fetchWithAuth(`${BASE}/files/${file.id}?alt=media`)
+            const content = await res.text()
+
+            file.content = content
+            file.syncStatus = 'synced'
+            file.localModified = Date.now()
+
+            await localStore.saveFileLocal(file)
+
+            const index = files.value.findIndex(f => f.id === file.id)
+            if (index !== -1) files.value[index] = file
+
+            return content
+        } catch (e) {
+            console.error('Pull 실패:', e)
+            throw e
+        }
     }
 
     async function updateFile(fileId, content) {
+        // 기존 호환성용 API. 나중에 pushFile(fileId) 등에서 재사용될 수 있음.
         await fetchWithAuth(`${UPLOAD_BASE}/files/${fileId}?uploadType=media`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'text/markdown' },
@@ -213,39 +459,12 @@ export const useDriveStore = defineStore('drive', () => {
         })
     }
 
-    async function deleteFile(fileId) {
-        await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
-        files.value = files.value.filter(f => f.id !== fileId)
-    }
-
-    async function deleteNovel(novelId) {
-        await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
-        novels.value = novels.value.filter(n => n.id !== novelId)
-        if (currentNovel.value?.id === novelId) {
-            currentNovel.value = null
-            files.value = []
-        }
-    }
-
-    async function renameFile(fileId, newName) {
-        if (!newName.trim()) return
-        if (!newName.endsWith('.md')) newName = newName.trim() + '.md'
-        await fetchWithAuth(`${BASE}/files/${fileId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ name: newName }),
-        })
-        // 로컬 배열 즉시 갱신
-        const f = files.value.find(f => f.id === fileId)
-        if (f) f.name = newName
-        files.value = [...files.value].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-    }
-
     return {
         novels, files, rootFolderId, currentNovel,
         isLoading, isLoadingFiles, error,
-        listNovels, selectNovel, listFiles,
+        listNovels, listNovelsLocal, listNovelsRemote, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
-        updateFile, deleteFile, deleteNovel, renameFile,
+        updateFile, pushFile, pullFile, deleteFile, deleteNovel, renameFile,
         getOrCreateLogFile, readLogFile, updateLogFile
     }
 })

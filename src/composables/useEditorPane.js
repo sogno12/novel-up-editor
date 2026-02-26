@@ -3,12 +3,11 @@
  * reactive() 내부 상태 사용으로 Pinia 중첩 ref 반응성 문제 방지
  */
 import { reactive, watch } from 'vue'
+import { useLocalStore } from '../stores/local'
 import { useDriveStore } from '../stores/drive'
 import { useSettingsStore } from '../stores/settings'
 import { marked } from 'marked'
 import TurndownService from 'turndown'
-
-const DRAFT_KEY = 'novel_draft_'
 
 marked.setOptions({ breaks: true, gfm: true })
 const turndown = new TurndownService({ headingStyle: 'atx', hr: '---', bulletListMarker: '-' })
@@ -21,7 +20,6 @@ function htmlToMd(html) {
     if (!html) return ''
     return turndown.turndown(html)
 }
-function tempKey(fileId) { return `novel_temp_${fileId}` }
 
 export function useEditorPane(defaults = {}) {
     // 모든 상태를 reactive() 하나로 관리 — 중첩 ref 문제 없음
@@ -48,37 +46,31 @@ export function useEditorPane(defaults = {}) {
         state.isDirty = false
         state.saveStatus = 'saved'
 
-        // 임시 저장본 확인 로직
-        const tempStr = localStorage.getItem(tempKey(file.id))
-        let useTemp = false
+        try {
+            const localStore = useLocalStore()
+            // 오프라인 퍼스트: 로컬 DB에서 즉각 로드 (0.1초 렌더링)
+            let localData = await localStore.getFileLocal(file.id)
 
-        if (tempStr) {
-            try {
-                const tempData = JSON.parse(tempStr)
-                const dateStr = new Date(tempData.timestamp).toLocaleString()
-                if (confirm(`동기화되지 않은 임시 저장본(${dateStr})이 있습니다. 복구하시겠습니까?`)) {
-                    state.content = tempData.content
-                    state.isDirty = true
-                    state.saveStatus = 'unsaved'
-                    useTemp = true
-                } else {
-                    // 거절 시 폐기
-                    localStorage.removeItem(tempKey(file.id))
+            // 아직 본문을 한 번도 다운받지 않은 껍데기 메타데이터인 경우 (최초 동기화 직후)
+            if (localData && localData.localModified === 0 && localData.syncStatus === 'remote_newer') {
+                const driveStore = useDriveStore()
+                try {
+                    // 구글 드라이브에서 본문을 즉시 다운로드하여 덮어씁니다.
+                    await driveStore.pullFile(localData)
+                    // pullFile 내부에서 localData.content가 갱신됨
+                } catch (e) {
+                    console.warn('가벼운 로딩 실패 - 오프라인이거나 권한이 없습니다.', e)
                 }
-            } catch (e) {
-                console.error('임시 저장 데이터 파싱 실패', e)
-                localStorage.removeItem(tempKey(file.id))
             }
-        }
 
-        if (!useTemp) {
-            try {
-                const drive = useDriveStore()
-                const md = await drive.getFileContent(file.id)
-                state.content = mdToHtml(md)
-            } catch {
+            if (localData && localData.content) {
+                state.content = mdToHtml(localData.content)
+            } else {
                 state.content = ''
             }
+        } catch (e) {
+            console.error('로컬 DB 읽기 실패', e)
+            state.content = ''
         }
 
         state.isLoadingFile = false
@@ -91,33 +83,53 @@ export function useEditorPane(defaults = {}) {
         state.saveStatus = 'unsaved'
     }
 
-    function _saveToLocalTemp() {
-        if (!state.currentFile || !state.content) return
-        const saveData = {
-            content: state.content,
-            timestamp: new Date().toISOString()
-        }
-        localStorage.setItem(tempKey(state.currentFile.id), JSON.stringify(saveData))
-        console.log(`[${saveData.timestamp}] 로컬 자동 저장 완료 (파일: ${state.currentFile.name})`)
-    }
-
-    async function saveToDrive() {
+    async function saveFile() {
         if (!state.currentFile) return
         state.saveStatus = 'saving'
-        const minDelay = new Promise(resolve => setTimeout(resolve, 600))
-        try {
-            const drive = useDriveStore()
-            const md = htmlToMd(state.content)
-            await Promise.all([drive.updateFile(state.currentFile.id, md), minDelay])
 
-            // 드라이브 저장 성공 시 로컬 Temp 파일 지우기
-            localStorage.removeItem(tempKey(state.currentFile.id))
+        const startTime = Date.now()
+
+        try {
+            const localStore = useLocalStore()
+            const md = htmlToMd(state.content)
+
+            // 파일 상태 정의: 기존 상태 머신 전이
+            let newStatus = 'local_unsynced'
+
+            const existing = await localStore.getFileLocal(state.currentFile.id)
+            if (existing && existing.syncStatus === 'remote_newer') {
+                newStatus = 'conflict' // 외부 변경분을 무시하고 덮어씀 -> 충돌 상태 고정
+            }
+
+            const updatedFile = {
+                id: state.currentFile.id,
+                name: state.currentFile.name,
+                content: md,
+                localModified: Date.now(),
+                syncStatus: newStatus
+            }
+
+            await localStore.saveFileLocal(updatedFile)
+
+            // 사이드바 목록(드라이브 스토어) 즉각 반영을 위해 파일 상태 갱신
+            const driveStore = useDriveStore()
+            const idx = driveStore.files.findIndex(f => f.id === updatedFile.id)
+            if (idx !== -1) {
+                driveStore.files[idx].syncStatus = newStatus
+                driveStore.files[idx].localModified = updatedFile.localModified
+            }
+
+            // 시각적 피드백을 위해 체감 로딩 시간 최소 1초 보장
+            const elapsed = Date.now() - startTime
+            if (elapsed < 1000) {
+                await new Promise(resolve => setTimeout(resolve, 1000 - elapsed))
+            }
 
             state.isDirty = false
             state.saveStatus = 'saved'
             state.lastSaved = new Date()
-        } catch {
-            await minDelay
+        } catch (e) {
+            console.error('로컬 DB 저장 실패', e)
             state.saveStatus = 'error'
         }
     }
@@ -129,7 +141,7 @@ export function useEditorPane(defaults = {}) {
         const interval = settings.autosaveMinutes * 60 * 1000
 
         localAutoSaveTimer = setInterval(() => {
-            if (state.isDirty) _saveToLocalTemp()
+            if (state.isDirty) saveFile()
         }, interval)
     }
 
@@ -142,8 +154,7 @@ export function useEditorPane(defaults = {}) {
 
     // state에 메서드를 직접 붙여서 반환 (reactive 객체 하나로 통합)
     return Object.assign(state, {
-        openFile, updateContent, saveToDrive,
-        setFont, setFontSize, setEditorAlign,
-        saveToLocalTemp: _saveToLocalTemp,
+        openFile, updateContent, saveFile,
+        setFont, setFontSize, setEditorAlign
     })
 }

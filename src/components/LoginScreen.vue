@@ -34,45 +34,13 @@
 
 <script setup>
 import { useAuthStore } from '../stores/auth'
-import { onMounted } from 'vue';
-import { listen } from '@tauri-apps/api/event';
 
 const auth = useAuthStore()
-
-// Tauri 데스크탑 환경인지 체크하는 헬퍼 상수
-const isTauri = typeof window !== 'undefined' && window.__TAURI_INTERNALS__ !== undefined;
 
 // 1. 로그인 창 띄우기 (외부 크롬 브라우저 사용)
 async function handleLogin() {
   await auth.login()
 }
-
-// 2. 토큰 수신 (딥링크 대신 Tauri 내부 이벤트로 받음)
-onMounted(async () => {
-  // 1. 웹 환경(PWA)일 경우에만 구글 Identity Services(GIS) 로그인 준비
-  if (!isTauri) {
-    await auth.initGIS();
-  }
-
-  // 2. Tauri 데스크탑 환경일 경우, Rust 백엔드로부터 토큰을 수신하기 위한 이벤트 리스너 등록
-  else {
-    await listen('oauth_token', (event) => {
-      console.log('🎉 구글 데스크탑 토큰 수신 성공!:', event.payload);
-
-      // 전달받은 문자열에서 access_token 추출
-      const params = new URLSearchParams(event.payload);
-      const accessToken = params.get('access_token');
-
-      if (accessToken) {
-        // 1. 토큰을 localStorage에 안전하게 저장
-        localStorage.setItem('google_access_token', accessToken);
-        // 2. auth 스토어에 토큰 저장하여 로딩 해제 및 로그인 상태로 전환 (App.vue에서 자동 감지)
-        auth.accessToken = accessToken;
-        auth.isLoading = false;
-      }
-    });
-  }
-});
 </script>
 
 <style scoped>

@@ -44,8 +44,16 @@
         <button class="btn-icon size-btn" @click="pane.setFontSize(pane.fontSize + 5)" :disabled="isLocked">A+</button>
       </div>
 
-      <button class="btn btn-primary save-btn" @click="pane.saveToDrive()"
-        :disabled="pane.saveStatus === 'saved' || pane.saveStatus === 'saving' || isLocked"
+      <!-- 동기화 개별 푸시/풀 액션 팝업 호출 (Sidebar.vue의 모달 트리거를 위해 이벤트를 부모로 올릴 수도 있지만, drive.js를 직접 사용해도 무방) -->
+      <!-- 여기서는 가장 간단하게, 현재 파일이 구글과 다를 때 툴바에 클라우드 동기화 버튼을 노출 -->
+      <button v-if="pane.currentFile && auth.isLoggedIn && pane.currentFile.syncStatus !== 'synced'"
+        class="btn btn-secondary sync-pane-btn" @click="triggerSyncAction"
+        :title="getSyncTitle(pane.currentFile.syncStatus)">
+        {{ getSyncIcon(pane.currentFile.syncStatus) }} 클라우드 동기화
+      </button>
+
+      <button class="btn btn-primary save-btn" @click="pane.saveFile()"
+        :disabled="!pane.currentFile || pane.saveStatus === 'saving' || isLocked"
         :class="{ 'is-saving': pane.saveStatus === 'saving' }">
         <span v-if="pane.saveStatus === 'saving'" class="spin save-spin">⟳</span>
         <span v-else>💾</span>
@@ -65,7 +73,7 @@
 
     <!-- Editor Area -->
     <div v-else class="pane-scroll" :style="{ '--pane-font': fontVar, '--pane-size-ratio': pane.fontSize }"
-      @keydown.ctrl.s.prevent="pane.saveToDrive()" @keydown.meta.s.prevent="pane.saveToDrive()">
+      @keydown.ctrl.s.prevent="pane.saveFile()" @keydown.meta.s.prevent="pane.saveFile()">
       <div class="pane-inner" :class="`align-${pane.editorAlign}`">
         <editor-content :editor="tiptap" class="pane-content" />
       </div>
@@ -111,6 +119,7 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import CharacterCount from '@tiptap/extension-character-count'
+import { useAuthStore } from '../stores/auth'
 import { useDriveStore } from '../stores/drive'
 import { useLogStore } from '../stores/logStore'
 
@@ -122,6 +131,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['activate', 'close'])
 
+const auth = useAuthStore()
 const drive = useDriveStore()
 const logStore = useLogStore()
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || props.pane.isLoadingFile)
@@ -184,6 +194,37 @@ const alignLabel = computed(() => ALIGN_LABELS[props.pane.editorAlign] || '중�
 function cycleAlign() {
   const idx = ALIGNS.indexOf(props.pane.editorAlign)
   props.pane.setEditorAlign(ALIGNS[(idx + 1) % ALIGNS.length])
+}
+
+// ─── 동기화 UI 연동 ───
+function getSyncIcon(status) {
+  if (status === 'local_unsynced') return '☁️⬆️'
+  if (status === 'remote_newer') return '☁️⬇️'
+  if (status === 'conflict') return '⚠️'
+  return ''
+}
+function getSyncTitle(status) {
+  if (status === 'local_unsynced') return '로컬 변경 사항 업로드'
+  if (status === 'remote_newer') return '클라우드 새 버전 다운로드'
+  if (status === 'conflict') return '동기화 충돌 발생'
+  return ''
+}
+async function triggerSyncAction() {
+  if (isLocked.value || !props.pane.currentFile) return
+  // Sidebar.js 에 있는 모달을 띄우거나, 간단히 confirm 문을 띄워 여기서 직접 실행할 수도 있음.
+  // Sidebar가 떠 있는 데스크탑 환경 고려:
+  if (props.pane.currentFile.syncStatus === 'local_unsynced') {
+    if (confirm('현재 로컬로 작성된 내용을 구글 드라이브에 안전하게 반영할까요?')) {
+      await drive.pushFile(props.pane.currentFile)
+    }
+  } else if (props.pane.currentFile.syncStatus === 'remote_newer') {
+    if (confirm('구글 드라이브에 더 최신 버전이 있습니다. 내려받아 덮어쓰시겠습니까?\n(아직 저장하지 않은 현재 에디터 내용이 지워집니다)')) {
+      await drive.pullFile(props.pane.currentFile)
+      await props.pane.openFile(props.pane.currentFile)
+    }
+  } else if (props.pane.currentFile.syncStatus === 'conflict') {
+    alert("충돌이 발생했습니다. 왼쪽 화 목록(사이드바)에서 해당 파일의 동기화 버튼을 눌러 해결해 주세요.")
+  }
 }
 
 // ─── CSS 폰트 변수 ───
@@ -329,10 +370,10 @@ watch(() => props.pane.saveStatus, (newStatus, oldStatus) => {
 })
 
 const statusLabel = computed(() => ({
-  saved: '저장됨 ✓',
-  saving: '저장 중...',
+  saved: '로컬에 저장됨 ✓',
+  saving: '로컬 저장 중...',
   unsaved: '미저장 변경사항',
-  error: '저장 실패 ✗',
+  error: '로컬 저장 실패 ✗',
 }[props.pane.saveStatus] || ''))
 
 function formatTime(date) {
@@ -559,6 +600,23 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 
 .close-btn:hover {
   color: var(--danger);
+}
+
+.sync-pane-btn {
+  padding: 5px 8px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+
+.sync-pane-btn:hover {
+  background-color: var(--bg-surface);
+  border-color: var(--accent);
 }
 
 /* 빈 상태 */

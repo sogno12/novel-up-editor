@@ -8,8 +8,9 @@
         <span class="sidebar-name">Novel Up</span>
       </div>
       <div style="display:flex;gap:2px">
-        <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles" title="새로고침">
-          <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">↻</span>
+        <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
+          title="드라이브로부터 받기">
+          <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
         </button>
         <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기"
           :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
@@ -23,9 +24,9 @@
     </div>
 
     <!-- 소설 선택 드롭다운 -->
-    <div class="novel-selector" v-if="drive.novels.length > 0">
+    <div class="novel-selector" v-if="drive.novels.length > 0" ref="dropdownRef">
       <div class="novel-selector-row">
-        <div class="novel-dropdown" @click="showNovelDropdown = !showNovelDropdown" ref="dropdownRef">
+        <div class="novel-dropdown" @click="showNovelDropdown = !showNovelDropdown">
           <span class="novel-current-icon">📖</span>
           <span class="novel-current-name">{{ drive.currentNovel?.name || '소설 선택' }}</span>
           <span class="novel-arrow">{{ showNovelDropdown ? '▲' : '▼' }}</span>
@@ -56,6 +57,10 @@
     <div class="chapter-header" v-if="drive.currentNovel">
       <span class="chapter-label">화 목록</span>
       <div class="chapter-actions">
+        <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
+          title="모든 로컬 변경사항을 구글 드라이브에 업로드합니다">
+          ☁️⬆️ 일괄 업로드 ({{ localUnsyncedFiles.length }})
+        </button>
         <button class="btn-icon" @click="showNewFileModal = true" title="새 화 추가">＋</button>
         <button class="btn-icon split-pane-btn" @click="pane.toggleSplit()"
           :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'" :class="{ 'split-active': pane.splitEnabled }">⊞</button>
@@ -81,6 +86,14 @@
           class="file-rename-input" @click.stop @keyup.enter="commitRename(file)" @keyup.esc="cancelRename"
           @blur="commitRename(file)" />
         <span v-else class="file-name">{{ displayName(file.name) }}</span>
+
+        <!-- 동기화 상태 뱃지 (local_unsynced는 숨기고 수신/충돌만 표시) -->
+        <span v-if="auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict')"
+          class="sync-badge" :class="'status-' + file.syncStatus" @click.stop="handleSyncAction(file)"
+          :title="getSyncTitle(file.syncStatus)">
+          {{ getSyncIcon(file.syncStatus) }}
+        </span>
+
         <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
         <button class="btn-icon file-delete" @click.stop="confirmDelete(file)" :disabled="isDeletingId === file.id"
           title="삭제">
@@ -97,29 +110,41 @@
         :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
     </div>
 
-    <!-- 하단 유저 바 -->
-    <div class="sidebar-footer" v-if="auth.userProfile">
-      <!-- 유저 메뉴 팝업 -->
-      <div class="user-menu-popup" v-if="showUserMenu">
-        <button class="user-menu-item" @click="emit('open-logs'); showUserMenu = false">
-          <span>📊</span> 통계/이력
-        </button>
-        <button class="user-menu-item" @click="emit('open-settings'); showUserMenu = false">
-          <span>⚙</span> 설정
-        </button>
-        <div class="user-menu-divider"></div>
-        <button class="user-menu-item danger" @click="showLogoutModal = true; showUserMenu = false">
-          <span>⏻</span> 로그아웃
-        </button>
-      </div>
-      <div class="user-bottom" @click="showUserMenu = !showUserMenu" ref="userMenuRef">
-        <img :src="auth.userProfile.picture" :alt="auth.userProfile.name" class="user-avatar" />
-        <div class="user-info">
-          <span class="user-name-bottom">{{ auth.userProfile.name }}</span>
-          <span class="user-email">{{ auth.userProfile.email }}</span>
+    <!-- 하단 유저 바 (온라인 / 오프라인 상태 분리) -->
+    <div class="sidebar-footer">
+      <template v-if="auth.userProfile">
+        <!-- 유저 메뉴 팝업 -->
+        <div class="user-menu-popup" v-if="showUserMenu">
+          <button class="user-menu-item" @click="emit('open-logs'); showUserMenu = false">
+            <span>📊</span> 통계/이력
+          </button>
+          <button class="user-menu-item" @click="emit('open-settings'); showUserMenu = false">
+            <span>⚙</span> 설정
+          </button>
+          <div class="user-menu-divider"></div>
+          <button class="user-menu-item danger" @click="showLogoutModal = true; showUserMenu = false">
+            <span>⏻</span> 로그아웃
+          </button>
         </div>
-        <span class="user-chevron">⋯</span>
-      </div>
+        <div class="user-bottom" @click="showUserMenu = !showUserMenu" ref="userMenuRef">
+          <img :src="auth.userProfile.picture" :alt="auth.userProfile.name" class="user-avatar" />
+          <div class="user-info">
+            <span class="user-name-bottom">{{ auth.userProfile.name }}</span>
+            <span class="user-email">{{ auth.userProfile.email }}</span>
+          </div>
+          <span class="user-chevron">⋯</span>
+        </div>
+      </template>
+      <template v-else>
+        <!-- 오프라인 모드 상태바 -->
+        <div class="user-bottom offline-bottom" @click="auth.login()">
+          <div class="offline-icon">🚫</div>
+          <div class="user-info">
+            <span class="user-name-bottom" style="color:var(--text-muted)">오프라인 모드</span>
+            <span class="user-email" style="color:var(--accent-soft)">동기화 켜기 (재연동)</span>
+          </div>
+        </div>
+      </template>
     </div>
   </aside>
 
@@ -222,6 +247,59 @@
       </div>
     </div>
   </div>
+
+  <!-- 동기화 액션 모달 (Push/Pull/Conflict) -->
+  <div class="modal-backdrop" v-if="syncTarget" @click.self="syncTarget = null">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">{{ syncModalTitle }}</span>
+        <button class="btn-icon" @click="syncTarget = null">✕</button>
+      </div>
+      <p style="color:var(--text-secondary);line-height:1.7" v-html="syncModalText"></p>
+
+      <!-- 충돌 해결용 추가 액션 버튼들 -->
+      <div class="modal-footer" v-if="syncTarget.syncStatus === 'conflict'">
+        <button class="btn btn-ghost" @click="syncTarget = null" :disabled="isSyncing">취소</button>
+        <button class="btn btn-secondary" @click="doSyncAction('duplicate')" :disabled="isSyncing">사본으로 따로 저장</button>
+        <button class="btn btn-danger" @click="doSyncAction('pull-force')" :disabled="isSyncing">
+          <span v-if="isSyncing" class="spin">⟳</span><span v-else>구글 것으로 덮어쓰기(Pull)</span>
+        </button>
+        <button class="btn btn-primary" @click="doSyncAction('push-force')" :disabled="isSyncing">
+          <span v-if="isSyncing" class="spin">⟳</span><span v-else>내 로컬버전 채택(Push)</span>
+        </button>
+      </div>
+      <!-- 일반 Push / Pull 액션 버튼 -->
+      <div class="modal-footer" v-else>
+        <button class="btn btn-ghost" @click="syncTarget = null" :disabled="isSyncing">취소</button>
+        <button class="btn btn-primary" @click="doSyncAction('normal')" :disabled="isSyncing">
+          <span v-if="isSyncing" class="spin">⟳</span>
+          <span v-else>{{ syncTarget.syncStatus === 'local_unsynced' ? '업로드(Push)' : '다운로드(Pull)' }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 일괄 동기화(Push All) 재확인 모달 -->
+  <div class="modal-backdrop" v-if="showSyncAllModal" @click.self="showSyncAllModal = false">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">일괄 클라우드 업로드</span>
+        <button class="btn-icon" @click="showSyncAllModal = false">✕</button>
+      </div>
+      <p style="color:var(--text-secondary);line-height:1.7">
+        현재 로컬에만 저장된 내용 <strong style="color:var(--accent)">{{ localUnsyncedFiles.length }}개</strong>의 파일을<br />구글
+        드라이브에 모두 반영하시겠습니까?
+      </p>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" @click="showSyncAllModal = false" :disabled="isSyncingAll">취소</button>
+        <button class="btn btn-primary" @click="doSyncAllLocal" :disabled="isSyncingAll">
+          <span v-if="isSyncingAll" class="spin">⟳</span>
+          <span v-else>모두 업로드</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
 </template>
 
 <script setup>
@@ -254,6 +332,37 @@ const userMenuRef = ref(null)
 const isCreating = ref(false)  // 새 파일/소설 생성 중 이중 클릭 방지
 const isDeletingId = ref(null) // 삭제 중인 파일 ID
 
+const syncTarget = ref(null)
+const isSyncing = ref(false)
+
+const showSyncAllModal = ref(false)
+const isSyncingAll = ref(false)
+
+const localUnsyncedFiles = computed(() => {
+  return drive.files.filter(f => f.syncStatus === 'local_unsynced')
+})
+
+function confirmSyncAll() {
+  showSyncAllModal.value = true
+}
+
+async function doSyncAllLocal() {
+  if (isSyncingAll.value) return
+  isSyncingAll.value = true
+  try {
+    const filesToSync = [...localUnsyncedFiles.value]
+    for (const file of filesToSync) {
+      await drive.pushFile(file)
+    }
+    showSyncAllModal.value = false
+  } catch (error) {
+    console.error('일괄 업로드 실패:', error)
+    alert('업로드 중 오류가 발생했습니다: ' + error.message)
+  } finally {
+    isSyncingAll.value = false
+  }
+}
+
 // 드롭다운 외부 클릭 시 닫기
 function handleOutsideClick(e) {
   if (dropdownRef.value && !dropdownRef.value.contains(e.target)) {
@@ -278,12 +387,17 @@ const currentIdx = computed(() =>
 function displayName(name) { return name.replace(/\.md$/, '') }
 
 async function selectNovel(novel) {
+  console.log('selectNovel', novel)
   showNovelDropdown.value = false
   await drive.selectNovel(novel)
-  pane.leftPane.currentFile = null
-  pane.leftPane.content = ''
-  pane.rightPane.currentFile = null
-  pane.rightPane.content = ''
+  if (pane.leftPane.currentFile && !drive.files.find(f => f.id === pane.leftPane.currentFile.id)) {
+    pane.leftPane.currentFile = null
+    pane.leftPane.content = ''
+  }
+  if (pane.rightPane.currentFile && !drive.files.find(f => f.id === pane.rightPane.currentFile.id)) {
+    pane.rightPane.currentFile = null
+    pane.rightPane.content = ''
+  }
 }
 
 async function handleFileClick(file) {
@@ -324,7 +438,18 @@ async function commitRename(file) {
 
 function cancelRename() { renamingId.value = null }
 
-async function refreshAll() { await drive.listNovels() }
+async function refreshAll() {
+  console.log('[Sidebar] refreshAll()')
+  try {
+    await drive.listNovelsRemote()
+  } catch (e) {
+    if (e.message === 'TOKEN_EXPIRED') {
+      auth.isExpired = true
+    } else {
+      console.error(e)
+    }
+  }
+}
 
 async function prevEpisode() {
   if (currentIdx.value > 0) await openFile(drive.files[currentIdx.value - 1])
@@ -403,6 +528,91 @@ async function doDeleteNovel() {
 function doLogout() {
   showLogoutModal.value = false
   auth.logout()
+}
+
+// ─── 동기화 UI 로직 ───
+function getSyncIcon(status) {
+  if (status === 'local_unsynced') return '☁️⬆️' // Push 필요
+  if (status === 'remote_newer') return '☁️⬇️' // Pull 필요
+  if (status === 'conflict') return '⚠️' // 충돌
+  return ''
+}
+function getSyncTitle(status) {
+  if (status === 'local_unsynced') return '클라우드로 업로드 대기중'
+  if (status === 'remote_newer') return '클라우드에 새 버전 있음'
+  if (status === 'conflict') return '충돌 발생! (양쪽 모두 수정됨)'
+  return '동기화됨'
+}
+
+const syncModalTitle = computed(() => {
+  if (!syncTarget.value) return ''
+  if (syncTarget.value.syncStatus === 'local_unsynced') return '클라우드에 업로드 (Push)'
+  if (syncTarget.value.syncStatus === 'remote_newer') return '최신 내용 다운로드 (Pull)'
+  return '⚠️ 충돌 해결'
+})
+
+const syncModalText = computed(() => {
+  if (!syncTarget.value) return ''
+  const fname = `<strong style="color:var(--text-primary)">${displayName(syncTarget.value.name)}</strong>`
+  if (syncTarget.value.syncStatus === 'local_unsynced') {
+    return `${fname} 파일의 로컬 변경사항을 구글 드라이브에 안전하게 반영할까요?<br><span style="font-size:12px;color:var(--text-muted)">내 로컬 내용으로 클라우드를 덮어씁니다.</span>`
+  }
+  if (syncTarget.value.syncStatus === 'remote_newer') {
+    return `구글 드라이브에 ${fname}의 더 최신 버전이 있습니다.<br>내려받아 덮어쓰시겠습니까?<span style="font-size:12px;color:var(--warning)"><br>주의사항: 아직 저장하지 않은 현재 에디터 내용이 지워집니다!</span>`
+  }
+  return `구글 드라이브의 내용과 내 로컬 기기의 내용이 서로 다르게 수정되었습니다.<br>어떻게 해결하시겠습니까?`
+})
+
+function handleSyncAction(file) {
+  if (isLocked.value) return
+  syncTarget.value = file
+}
+
+async function doSyncAction(mode) {
+  if (!syncTarget.value || isSyncing.value) return
+  isSyncing.value = true
+  const fileId = syncTarget.value.id
+  try {
+    if (mode === 'normal') {
+      if (syncTarget.value.syncStatus === 'local_unsynced') {
+        await drive.pushFile(syncTarget.value)
+      } else if (syncTarget.value.syncStatus === 'remote_newer') {
+        await drive.pullFile(syncTarget.value)
+        // 만약 열려있는 파일이라면 에디터 내용 리로드
+        if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
+        if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
+      }
+    } else if (mode === 'push-force') {
+      await drive.pushFile(syncTarget.value)
+    } else if (mode === 'pull-force') {
+      await drive.pullFile(syncTarget.value)
+      if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
+      if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
+    } else if (mode === 'duplicate') {
+      // 사본 생성 로직
+      const newFileName = displayName(syncTarget.value.name) + '_내수정본.md'
+      const newFile = await drive.createFile(newFileName)
+
+      // 현재 파일의 수정본 내용을 새 파일에 즉시 복사
+      const localStore = (await import('../stores/local')).useLocalStore()
+      const localData = await localStore.getFileLocal(fileId)
+
+      newFile.content = localData.content
+      await localStore.saveFileLocal(newFile)
+      await drive.pushFile(newFile)
+
+      // 원본은 클라우드 것으로 풀하기
+      await drive.pullFile(syncTarget.value)
+      if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
+      if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
+    }
+  } catch (error) {
+    console.error('동기화 실패:', error)
+    alert('동기화 중 오류가 발생했습니다. ' + error.message)
+  } finally {
+    isSyncing.value = false
+    syncTarget.value = null
+  }
 }
 </script>
 
@@ -611,6 +821,15 @@ function doLogout() {
 .chapter-actions {
   display: flex;
   gap: 2px;
+  align-items: center;
+}
+
+.sync-all-btn {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  margin-right: 4px;
+  white-space: nowrap;
 }
 
 .split-active {
@@ -722,6 +941,35 @@ function doLogout() {
   font-family: inherit;
 }
 
+.sync-badge {
+  font-size: 12px;
+  margin-left: 4px;
+  margin-right: 4px;
+  padding: 2px;
+  border-radius: 4px;
+  cursor: pointer;
+  background: var(--bg-base);
+  opacity: 0.8;
+  transition: opacity 0.2s;
+  flex-shrink: 0;
+}
+
+.sync-badge:hover {
+  opacity: 1;
+  background: var(--bg-hover);
+}
+
+.status-local_unsynced {
+  color: #fbc02d;
+}
+
+.status-remote_newer {
+  color: #29b6f6;
+}
+
+.status-conflict {
+  color: #f44336;
+}
 
 .sidebar-nav {
   display: flex;
@@ -763,6 +1011,22 @@ function doLogout() {
   height: 28px;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+.offline-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-hover);
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.offline-bottom:hover .offline-icon {
+  background: var(--accent-glow);
 }
 
 .user-info {

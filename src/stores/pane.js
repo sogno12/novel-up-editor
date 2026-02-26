@@ -43,9 +43,9 @@ export const usePaneStore = defineStore('pane', () => {
         } else {
             activePane.value = 'left'
             if (rightPane.isDirty && rightPane.currentFile) {
-                rightPane.saveToLocalTemp()
+                rightPane.saveFile()
                 const alertStore = useAlertStore()
-                setTimeout(() => alertStore.showAlert(`우측 패널이 닫혔습니다. 작성 중이던 내용은 '${rightPane.currentFile.name}'의 임시 파일로 저장되었습니다.`), 100)
+                setTimeout(() => alertStore.showAlert(`우측 패널이 닫혔습니다. 작성 중이던 내용은 '${rightPane.currentFile.name}'에 자동 저장되었습니다.`), 100)
             }
         }
     }

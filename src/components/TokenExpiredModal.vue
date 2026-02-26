@@ -4,16 +4,18 @@
       <div class="modal-header">
         <h2 class="modal-title">⚠ 세션 만료</h2>
       </div>
-      
+
       <div class="modal-body">
         <p class="token-msg">
-          구글 인증 토큰이 만료되었거나 권한을 잃었습니다.<br/>
-          안전을 위해 로그아웃 처리됩니다. 다시 로그인해 주세요.
+          구글 인증 토큰이 만료되었거나 권한을 잃었습니다.<br />
+          <strong>동기화를 계속하려면 재로그인이 필요합니다.</strong><br />
+          (안심하세요, 지금까지 데스크탑에 작성하신 원고 내용은 안전하게 보존되어 있습니다!)
         </p>
       </div>
 
-      <div class="modal-footer">
-        <button class="btn btn-primary" @click="handleConfirm">확인</button>
+      <div class="modal-footer stack-footer">
+        <button class="btn btn-outline" @click="handleKeepOffline">나중에 하기 (오프라인 모드 유지)</button>
+        <button class="btn btn-primary" @click="handleRelogin">다시 로그인</button>
       </div>
     </div>
   </div>
@@ -24,8 +26,13 @@ import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
 
-function handleConfirm() {
-  auth.logout()
+function handleKeepOffline() {
+  auth.expireSession() // 데이터 삭제 없이 세션만 클리어
+}
+
+async function handleRelogin() {
+  auth.expireSession() // 일단 현재 토큰 내리고
+  await auth.login()   // 다시 로그인 플로우 시작
 }
 </script>
 
@@ -80,28 +87,44 @@ function handleConfirm() {
   word-break: keep-all;
 }
 
-.modal-footer {
+.modal-footer.stack-footer {
   padding: 12px 20px;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
   justify-content: center;
   border-top: 1px solid var(--border-soft, #f0f0f0);
   background: var(--bg-hover, #fafafa);
 }
 
 .btn {
-  padding: 8px 32px;
+  padding: 10px 24px;
   font-size: 14px;
-  border-radius: 20px;
+  border-radius: 8px;
   border: none;
   cursor: pointer;
-  font-weight: 500;
+  font-weight: 600;
+  width: 100%;
 }
 
 .btn-primary {
   background: var(--accent, #4a90e2);
   color: white;
+  border: 1px solid var(--accent, #4a90e2);
 }
+
 .btn-primary:hover {
   filter: brightness(0.9);
+}
+
+.btn-outline {
+  background: transparent;
+  color: var(--text-secondary, #666);
+  border: 1px solid var(--border, #ccc);
+}
+
+.btn-outline:hover {
+  background: var(--border-soft, #f0f0f0);
+  color: var(--text-primary, #333);
 }
 </style>

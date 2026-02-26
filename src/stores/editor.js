@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import { useDriveStore } from './drive'
+import { useLocalStore } from './local'
 import { useSettingsStore } from './settings'
 import { marked } from 'marked'
 import TurndownService from 'turndown'
@@ -37,27 +37,33 @@ export const useEditorStore = defineStore('editor', () => {
 
     const settings = useSettingsStore()
 
-    function draftKey(fileId) { return DRAFT_KEY + fileId }
-
     async function openFile(file) {
         isLoadingFile.value = true
         currentFile.value = file
         isDirty.value = false
         saveStatus.value = 'saved'
 
-        const draft = localStorage.getItem(draftKey(file.id))
-        if (draft) {
-            content.value = draft
-            isDirty.value = true
-            saveStatus.value = 'unsaved'
-        } else {
-            try {
-                const drive = useDriveStore()
-                const md = await drive.getFileContent(file.id)
-                content.value = mdToHtml(md)
-            } catch (e) {
+        try {
+            const localStore = useLocalStore()
+            let localData = await localStore.getFileLocal(file.id)
+
+            if (localData && localData.localModified === 0 && localData.syncStatus === 'remote_newer') {
+                const driveStore = useDriveStore()
+                try {
+                    await driveStore.pullFile(localData)
+                } catch (e) {
+                    console.warn('가벼운 로딩 실패 - 오프라인이거나 권한이 없습니다.', e)
+                }
+            }
+
+            if (localData && localData.content) {
+                content.value = mdToHtml(localData.content)
+            } else {
                 content.value = ''
             }
+        } catch (e) {
+            console.error('로컬 DB 읽기 실패', e)
+            content.value = ''
         }
 
         isLoadingFile.value = false
@@ -68,22 +74,31 @@ export const useEditorStore = defineStore('editor', () => {
         content.value = val
         isDirty.value = true
         saveStatus.value = 'unsaved'
-        saveToLocal()
     }
 
-    function saveToLocal() {
-        if (!currentFile.value) return
-        localStorage.setItem(draftKey(currentFile.value.id), content.value)
-    }
-
-    async function saveToDrive() {
+    async function saveFile() {
         if (!currentFile.value) return
         saveStatus.value = 'saving'
         try {
-            const drive = useDriveStore()
+            const localStore = useLocalStore()
             const md = htmlToMd(content.value)
-            await drive.updateFile(currentFile.value.id, md)
-            localStorage.removeItem(draftKey(currentFile.value.id))
+
+            let newStatus = 'local_unsynced'
+            const existing = await localStore.getFileLocal(currentFile.value.id)
+            if (existing && existing.syncStatus === 'remote_newer') {
+                newStatus = 'conflict'
+            }
+
+            const updatedFile = {
+                id: currentFile.value.id,
+                name: currentFile.value.name,
+                content: md,
+                localModified: Date.now(),
+                syncStatus: newStatus
+            }
+
+            await localStore.saveFileLocal(updatedFile)
+
             isDirty.value = false
             saveStatus.value = 'saved'
             lastSaved.value = new Date()
@@ -97,7 +112,7 @@ export const useEditorStore = defineStore('editor', () => {
         if (!settings.autosaveEnabled) return
         const interval = settings.autosaveMinutes * 60 * 1000
         autoSaveTimer = setInterval(() => {
-            if (isDirty.value) saveToDrive()
+            if (isDirty.value) saveFile()
         }, interval)
     }
 
@@ -110,6 +125,6 @@ export const useEditorStore = defineStore('editor', () => {
 
     return {
         currentFile, content, isDirty, saveStatus, isFocusMode, isLoadingFile, lastSaved,
-        openFile, updateContent, saveToDrive, toggleFocusMode,
+        openFile, updateContent, saveFile, toggleFocusMode,
     }
 })
