@@ -1,5 +1,51 @@
-# Vue 3 + Vite
+# Novel Up (노벨 업) - 소설 & 마크다운 에디터
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+**Novel Up**은 소설가와 글쓰기 애호가를 위한 웹/데스크톱 환경 대응 마크다운 에디터입니다. 어디서든 글을 쓰고 Google Drive와 동기화하여 안전하게 보관할 수 있습니다. PWA(Progressive Web App)를 통해 오프라인 환경에서도 작업이 가능하며, 사용자 맞춤형 설정과 직관적인 에디팅 경험을 제공합니다.
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+## ✨ 주요 기능
+
+* **강력한 마크다운 에디터**: Tiptap 기반의 텍스트 및 마크다운 편집 기능을 제공하여 편리한 글쓰기 환경을 지원합니다.
+* **Google Drive 동기화**: 작성한 문서를 Google Drive와 연동하여 자동으로 클라우드에 저장(Sync)하고 불러옵니다. 변경 사항 및 생성된 파일들이 안전하게 보관됩니다.
+* **크로스 플랫폼 최적화**: 
+  * 웹 브라우저 접속 및 PWA(Installable Web App) 완벽 지원
+  * Tauri를 활용한 데스크톱 전용 애플리케이션 지원 (*준비 및 빌드 환경 포함*)
+* **완벽한 오프라인 모드**: 오프라인 상태에서도 로컬 스토리지에 작업 내용을 자동 저장하며, 네트워크 연결 해제/복구 시 시각적인 알림(오프라인 푸터 등)을 제공하여 끊김 없는 작업을 가능하게 합니다. 
+* **사용자 맞춤 설정**: 폰트 종류, 폰트 크기 변경, 다크 모드, 글자 수 카운팅 등 다양한 개인화 설정을 지원하여 사용자 취향에 맞게 에디터를 꾸밀 수 있습니다.
+* **글쓰기 통계 (잔디 심기)**: 캘린더 히트맵 디자인을 통해 매일매일의 글쓰기 활동 기록을 트래킹하고 작업 습관을 확인할 수 있습니다.
+
+## 🛠️ 기술 스택
+
+* **Frontend**: Vue 3 (Composition API), Vite, Pinia (상태 관리), Vue Router
+* **Desktop Wrapper**: Tauri
+* **Editor/Markdown**: Tiptap, marked, turndown
+* **Storage/PWA**: localforage, vite-plugin-pwa
+* **Security & Auth**: Google Drive API (Google Picker 통합), crypto-js 등
+* **Data Viz**: vue3-calendar-heatmap
+
+## 🚀 시작하기
+
+### 웹 로컬 개발 환경 실행
+
+```bash
+# 1. 패키지 의존성 설치
+npm install
+
+# 2. 로컬 개발 서버 실행
+npm run dev
+```
+
+### 데스크톱 App (Tauri) 환경
+
+데스크톱 환경에서의 실행 및 빌드를 위해선 [Tauri 사전 요구사항](https://v2.tauri.app/start/prerequisites/)을 시스템에 먼저 설치해야 합니다. (Rust, 관련 빌드 툴 등 단계 확인 필요)
+
+```bash
+# Tauri 개발 모드로 실행
+npm run tauri dev
+
+# 데스크톱 앱 빌드
+npm run tauri build
+```
+
+## ⚙️ 설정 관련 주요 안내
+* **Google 연동**: `LoginScreen.vue` 및 `drive.js` 등에서 인증 및 API 호출이 이루어집니다. 원활한 동기화 기능을 위해 올바른 환경 변수 세팅이 필요할 수 있습니다.
+* 설정 파일들은 환경에 따라 `.env` / `.env.local` 에 나뉘어져 있으며 필요한 경우 수정해 적용할 수 있습니다.

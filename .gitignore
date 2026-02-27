@@ -30,3 +30,7 @@ dist-ssr
 
 # 계획서
 todo-list
+
+# Vercel
+.vercel
+.env*.local

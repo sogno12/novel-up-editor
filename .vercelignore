@@ -1,0 +1,15 @@
+# 의존성 폴더 (서버에서 새로 설치함)
+node_modules
+
+# Tauri/Rust 빌드 결과물 (가장 용량이 큼)
+src-tauri/target
+
+# 빌드 결과물 폴더
+dist
+.vercel
+
+# 기타 대용량 파일 및 숨김 파일
+.git
+.vscode
+*.exe
+*.zip

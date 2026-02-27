@@ -1,8 +1,5 @@
 import { defineStore } from 'pinia'
 import { ref, computed, shallowRef } from 'vue'
-import { invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-shell';
-import { listen } from '@tauri-apps/api/event';
 import { useLocalStore } from './local'
 import { useDriveStore } from './drive'
 import { useLogStore } from './logStore'
@@ -77,6 +74,7 @@ export const useAuthStore = defineStore('auth', () => {
         const profiles = await localStore.getAllProfiles()
 
         if (isTauri) {
+            const { listen } = await import('@tauri-apps/api/event');
             await listen('oauth_token', (event) => {
                 console.log('🎉 구글 데스크탑 토큰 수신 성공!:', event.payload);
                 const params = new URLSearchParams(event.payload);
@@ -104,6 +102,9 @@ export const useAuthStore = defineStore('auth', () => {
     async function login() {
         isLoading.value = true;
         if (isTauri) {
+            const { invoke } = await import('@tauri-apps/api/core');
+            const { open } = await import('@tauri-apps/plugin-shell');
+
             await invoke('start_auth_server');
             const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
             const redirectUri = import.meta.env.VITE_GOOGLE_REDIRECT_URI
