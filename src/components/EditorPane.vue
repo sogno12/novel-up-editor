@@ -122,6 +122,7 @@ import CharacterCount from '@tiptap/extension-character-count'
 import { useAuthStore } from '../stores/auth'
 import { useDriveStore } from '../stores/drive'
 import { useLogStore } from '../stores/logStore'
+import { useAlertStore } from '../stores/alertStore'
 
 const props = defineProps({
   pane: { type: Object, required: true },
@@ -134,6 +135,7 @@ const emit = defineEmits(['activate', 'close'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const logStore = useLogStore()
+const alertStore = useAlertStore()
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || props.pane.isLoadingFile)
 
 // ─── 파일명 인라인 수정 ───
@@ -223,7 +225,7 @@ async function triggerSyncAction() {
       await props.pane.openFile(props.pane.currentFile)
     }
   } else if (props.pane.currentFile.syncStatus === 'conflict') {
-    alert("충돌이 발생했습니다. 왼쪽 화 목록(사이드바)에서 해당 파일의 동기화 버튼을 눌러 해결해 주세요.")
+    alertStore.showAlert("충돌이 발생했습니다. 왼쪽 화 목록(사이드바)에서 해당 파일의 동기화 버튼을 눌러 해결해 주세요.", "동기화 충돌")
   }
 }
 

@@ -34,6 +34,7 @@
 
   <!-- 토큰 만료 시 재로그인 유도 팝업 -->
   <TokenExpiredModal v-if="auth.isExpired" />
+  <!-- 알림 모달 -->
   <AlertModal />
 </template>
 

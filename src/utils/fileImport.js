@@ -1,4 +1,5 @@
 import { readFileWithEncodingFallback } from './encoding'
+import { useAlertStore } from '../stores/alertStore'
 
 // 현재 환경이 Tauri인지 확인하는 헬퍼 함수
 const isTauri = () => {
@@ -55,7 +56,7 @@ async function importViaTauri(isDirectory = false) {
         }
 
         if (skippedCount > 0) {
-            alert(`지원하지 않는 포맷의 파일 ${skippedCount}개는 제외되었습니다.\n(※ .md 및 .txt 파일만 가져올 수 있습니다)`)
+            useAlertStore().showAlert(`지원하지 않는 포맷의 파일 ${skippedCount}개는 제외되었습니다.\n(※ .md 및 .txt 파일만 가져올 수 있습니다)`, "가져오기 알림")
         }
 
         const results = []
@@ -151,7 +152,7 @@ async function importViaWeb(isDirectory = false) {
             }
 
             if (skippedCount > 0) {
-                alert(`지원하지 않는 포맷의 파일 ${skippedCount}개는 제외되었습니다.\n(※ .md 및 .txt 파일만 가져올 수 있습니다)`)
+                useAlertStore().showAlert(`지원하지 않는 포맷의 파일 ${skippedCount}개는 제외되었습니다.\n(※ .md 및 .txt 파일만 가져올 수 있습니다)`, "가져오기 알림")
             }
 
             document.body.removeChild(input)

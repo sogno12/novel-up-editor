@@ -34,11 +34,13 @@
 <script setup>
 import { ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { useAlertStore } from '../stores/alertStore'
 import { useLocalStore } from '../stores/local'
 import { useSyncQueueStore } from '../stores/syncQueue'
 import { hashPin } from '../utils/crypto'
 
 const authStore = useAuthStore()
+const alertStore = useAlertStore()
 const localStore = useLocalStore()
 const syncQueueStore = useSyncQueueStore()
 
@@ -89,7 +91,7 @@ async function processSubmit() {
             authStore.viewState = 'editor'
         } else {
             // 불일치 처리
-            alert("핀 번호가 일치하지 않습니다. 처음부터 다시 설정해주세요.")
+            alertStore.showAlert("핀 번호가 일치하지 않습니다. 처음부터 다시 설정해주세요.", "오류")
             firstPin.value = ''
             currentPin.value = ''
             step.value = 1

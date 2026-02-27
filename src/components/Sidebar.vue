@@ -381,6 +381,7 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { useAlertStore } from '../stores/alertStore'
 import { useDriveStore } from '../stores/drive'
 import { useEditorStore } from '../stores/editor'
 import { usePaneStore } from '../stores/pane'
@@ -393,6 +394,7 @@ const drive = useDriveStore()
 const editor = useEditorStore()
 const pane = usePaneStore()
 const syncQueue = useSyncQueueStore()
+const alertStore = useAlertStore()
 
 // 로딩 중이면 조작 잠금
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
@@ -469,7 +471,7 @@ async function doSyncAllLocal() {
       auth.expireSession()
       auth.login()
     } else {
-      alert('업로드 중 오류가 발생했습니다: ' + error.message)
+      alertStore.showAlert('업로드 중 오류가 발생했습니다: ' + error.message, '업로드 오류')
     }
   } finally {
     isSyncingAll.value = false
@@ -493,7 +495,7 @@ async function doPullAllRemote() {
       auth.expireSession()
       auth.login()
     } else {
-      alert('다운로드 중 오류가 발생했습니다: ' + error.message)
+      alertStore.showAlert('다운로드 중 오류가 발생했습니다: ' + error.message, '다운로드 오류')
     }
   } finally {
     isPullingAll.value = false
@@ -638,7 +640,7 @@ async function handleImportClick(isDirectory) {
 
   // 파일 단위로 가져오기 (단일/복수 파일 선택) -> 현재 소설이 있어야만 가능
   if (!drive.currentNovel) {
-    alert('파일을 추가할 소설을 먼저 선택하거나 만들어주세요.')
+    alertStore.showAlert('파일을 추가할 소설을 먼저 선택하거나 만들어주세요.', '알림')
     return
   }
 
@@ -819,6 +821,7 @@ async function doSyncAction(mode) {
 
       // 사본 업로드 시에는 로그 푸시 생략 (단순 복사이므로 로그 변화 없음)
       await drive.pushFile(newFile, true)
+      console.log('[Sync] duplicate 사본 저장 완료') // Added line
 
       // 원본은 클라우드 것으로 풀하기
       await drive.pullFile(syncTarget.value)
@@ -831,7 +834,7 @@ async function doSyncAction(mode) {
       auth.expireSession()
       auth.login()
     } else {
-      alert('동기화 중 오류가 발생했습니다. ' + error.message)
+      alertStore.showAlert('동기화 중 오류가 발생했습니다. ' + error.message, '동기화 오류') // Changed alert to alertStore.showAlert
     }
   } finally {
     isSyncing.value = false
