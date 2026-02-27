@@ -6,11 +6,17 @@ export const useLogStore = defineStore('log', {
         logs: [],
         isInitialized: false,
         driveLogFileId: null,
-        syncInProgress: false,
-        _syncTimer: null
+        syncInProgress: false
     }),
 
     actions: {
+        // 메모리 누수 방지용 (계정 전환 및 로그아웃 시 호출)
+        resetLogs() {
+            this.logs = []
+            this.isInitialized = false
+            this.driveLogFileId = null
+        },
+
         // 앱 초기화 시 로컬 저장소에서 로그를 불러옵니다.
         async initLogs() {
             try {
@@ -54,18 +60,10 @@ export const useLogStore = defineStore('log', {
             try {
                 const localStore = useLocalStore()
                 await localStore.saveLogsLocal(this.logs)
-                this.triggerDebouncedSync()
+                // 백그라운드 구글 업로드는 삭제됨 (명시적 push 시에만 업로드)
             } catch (error) {
                 console.error('Failed to save logs to local store:', error)
             }
-        },
-
-        // 저장 후 3분 뒤 백그라운드 업로드 (디바운싱)
-        triggerDebouncedSync() {
-            if (this._syncTimer) clearTimeout(this._syncTimer)
-            this._syncTimer = setTimeout(() => {
-                this.uploadToDrive()
-            }, 3 * 60 * 1000) // 3분
         },
 
         async uploadToDrive() {

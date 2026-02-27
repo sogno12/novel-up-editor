@@ -223,7 +223,8 @@ export const useDriveStore = defineStore('drive', () => {
                 }
             }
 
-            const offlineCreatedFiles = allLocalFiles.filter(f => f.novelId === id && f.syncStatus === 'local_unsynced' && !cloudFiles.find(c => c.id === f.id))
+            // 로컬에는 존재하지만 구글 드라이브에는 (아직) 없는 모든 파일 유지
+            const offlineCreatedFiles = allLocalFiles.filter(f => f.novelId === id && !cloudFiles.find(c => c.id === f.id))
 
             files.value = [...updatedUiFiles, ...offlineCreatedFiles].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 
@@ -284,8 +285,12 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     async function getOrCreateLogFile() {
+        const localStore = useLocalStore()
+        const profileId = localStore.activeProfileId || 'default'
+        const logFileName = `NovelUp_Logs_${profileId}.json`
+
         if (!rootFolderId.value) await findOrCreateRootFolder()
-        const q = encodeURIComponent(`name='NovelUp_Logs.json' and '${rootFolderId.value}' in parents and trashed=false`)
+        const q = encodeURIComponent(`name='${logFileName}' and '${rootFolderId.value}' in parents and trashed=false`)
         const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id)`)
         const data = await res.json()
 
@@ -293,7 +298,7 @@ export const useDriveStore = defineStore('drive', () => {
             return data.files[0].id
         }
 
-        const meta = { name: 'NovelUp_Logs.json', parents: [rootFolderId.value] }
+        const meta = { name: logFileName, parents: [rootFolderId.value] }
         const createRes = await fetchWithAuth(`${BASE}/files`, {
             method: 'POST',
             body: JSON.stringify(meta)
@@ -389,18 +394,68 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     // (명시적 통신) ☁️⬆️ 로컬 변경분을 구글 드라이브로 업로드 (Push)
-    async function pushFile(file) {
+    async function pushFile(file, skipLogUpload = false) {
         if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
 
         try {
             const localStore = useLocalStore()
+
+            // UI에서 넘어온 file 객체는 메타데이터뿐일 수 있으므로, 로컬 DB에서 가장 최신의 본문 텍스트를 가져옵니다.
+            const dbFile = await localStore.getFileLocal(file.id)
+            const freshContent = dbFile ? (dbFile.content || '') : (file.content || '')
+
+            // 0. 부모 소설 폴더가 아직 로컬에만 있는 경우 (오프라인 생성 후 첫 동기화)
+            if (file.novelId && file.novelId.startsWith('local_novel_')) {
+                const novelIndex = novels.value.findIndex(n => n.id === file.novelId)
+                if (novelIndex !== -1) {
+                    const novel = novels.value[novelIndex]
+                    if (!rootFolderId.value) await findOrCreateRootFolder()
+
+                    console.log('☁️ 부모 소설 폴더를 구글 드라이브에 먼저 생성합니다...')
+                    const res = await fetchWithAuth(`${BASE}/files`, {
+                        method: 'POST',
+                        body: JSON.stringify({ name: novel.name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
+                    })
+                    const cloudFolder = await res.json()
+
+                    const oldNovelId = novel.id
+                    novel.id = cloudFolder.id
+
+                    // 현재 선택된 소설이라면 업데이트
+                    if (currentNovel.value?.id === oldNovelId) {
+                        currentNovel.value.id = cloudFolder.id
+                    }
+
+                    // 메모리 상의 파일들의 novelId 업데이트
+                    files.value.forEach(f => {
+                        if (f.novelId === oldNovelId) {
+                            f.novelId = cloudFolder.id
+                        }
+                    })
+
+                    // 로컬 DB 전체 순회하며 파일들의 novelId 갱신
+                    const allLocalFiles = await localStore.getAllFilesLocal()
+                    for (const lFile of allLocalFiles) {
+                        if (lFile.novelId === oldNovelId) {
+                            lFile.novelId = cloudFolder.id
+                            await localStore.saveFileLocal(lFile)
+                        }
+                    }
+
+                    // 메타데이터(폴더 리스트) 저장
+                    await localStore.saveNovelsLocal(novels.value)
+
+                    // 현재 push 중인 file 객체의 novelId 갱신
+                    file.novelId = cloudFolder.id
+                }
+            }
 
             if (file.id.startsWith('local_')) {
                 // 오프라인 상태에서 생성된 신규 파일 POST
                 const meta = { name: file.name, parents: [file.novelId], mimeType: 'text/markdown' }
                 const form = new FormData()
                 form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-                form.append('file', new Blob([file.content || ''], { type: 'text/markdown' }))
+                form.append('file', new Blob([freshContent], { type: 'text/markdown' }))
 
                 const res = await fetchWithAuth(`${UPLOAD_BASE}/files?uploadType=multipart`, {
                     method: 'POST',
@@ -416,16 +471,23 @@ export const useDriveStore = defineStore('drive', () => {
                 await fetchWithAuth(`${UPLOAD_BASE}/files/${file.id}?uploadType=media`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'text/markdown' },
-                    body: file.content
+                    body: freshContent
                 })
             }
 
+            file.content = freshContent
             file.syncStatus = 'synced'
             await localStore.saveFileLocal(file)
 
             const index = files.value.findIndex(f => f.id === file.id || (f.id !== file.id && f.name === file.name))
             if (index !== -1) files.value[index] = file
             files.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+            // 원고 푸시와 함께 로그도 드라이브에 명시적으로 업로드 (단, 일괄 동기화 시에는 생략 가능)
+            if (!skipLogUpload) {
+                const logStore = (await import('./logStore')).useLogStore()
+                await logStore.uploadToDrive()
+            }
 
         } catch (e) {
             console.error('Push 실패:', e)

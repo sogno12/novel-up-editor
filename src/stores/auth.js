@@ -5,6 +5,7 @@ import { open } from '@tauri-apps/plugin-shell';
 import { listen } from '@tauri-apps/api/event';
 import { useLocalStore } from './local'
 import { useDriveStore } from './drive'
+import { useLogStore } from './logStore'
 
 export const useAuthStore = defineStore('auth', () => {
     const accessToken = ref(localStorage.getItem('google_access_token') || null)
@@ -158,12 +159,14 @@ export const useAuthStore = defineStore('auth', () => {
 
     // === 계정 전환 (Switch Profile) ===
     // 오프라인 데이터를 남기고 앱 잠금 화면으로 돌아가는 것
-    function switchProfile() {
+    async function switchProfile() {
         const localStore = useLocalStore()
         const driveStore = useDriveStore()
+        const logStore = useLogStore()
 
         localStore.unmountUserDatabase() // 마스터 키 (PIN) 증발
         driveStore.resetStore() // UI 목록 누수 방지
+        logStore.resetLogs() // 이전 사용자 로그 누수 방지
 
         // 토큰 날림 방지: 토큰도 휘발시킬지 선택. ITP 방어를 위해 세션 토큰은 비움
         accessToken.value = null
@@ -197,6 +200,9 @@ export const useAuthStore = defineStore('auth', () => {
 
         const driveStore = useDriveStore()
         driveStore.resetStore()
+
+        const logStore = useLogStore()
+        logStore.resetLogs()
 
         window.location.reload()
     }

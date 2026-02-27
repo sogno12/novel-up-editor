@@ -12,10 +12,36 @@ import TurndownService from 'turndown'
 marked.setOptions({ breaks: true, gfm: true })
 const turndown = new TurndownService({ headingStyle: 'atx', hr: '---', bulletListMarker: '-' })
 
+// 빈 줄(엔터 여러 번) 보존을 위한 커스텀 규칙
+turndown.addRule('emptyParagraphs', {
+    filter: function (node) {
+        return node.nodeName === 'P' && (node.innerHTML.trim() === '' || node.innerHTML === '<br>')
+    },
+    replacement: function () {
+        return '\n\n'
+    }
+})
+
+// TipTap에서 줄바꿈이 `<br>`로 넘어오는 경우도 빈 줄로 취급
+turndown.addRule('lineBreaks', {
+    filter: 'br',
+    replacement: function (content, node, options) {
+        // block 요소 안의 맨 끝 br은 무시 (보통 에디터 호환용)
+        if (node.parentNode && node.parentNode.lastChild === node && node.parentNode.nodeName !== 'P') {
+            return ''
+        }
+        return '\n'
+    }
+})
+
 function mdToHtml(md) {
     if (!md) return ''
-    return marked.parse(md.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
+    // 마크다운 파싱 후 한 쌍의 연속된 줄바꿈이 빈 문단이 되도록 처리 보강 (Tiptap 호환성)
+    const html = marked.parse(md.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
+    // 에디터에서 빈 줄 높이를 잡으려면 <p></p> 대신 <p><br></p>가 유리함
+    return html.replace(/<p><\/p>/g, '<p><br></p>')
 }
+
 function htmlToMd(html) {
     if (!html) return ''
     return turndown.turndown(html)
@@ -34,6 +60,7 @@ export function useEditorPane(defaults = {}) {
         fontSize: defaults.fontSize || 100,
         editorAlign: defaults.editorAlign || 'center',
         editorWidth: defaults.editorWidth || '720px',
+        lastSaveType: 'manual',
     })
 
     const settings = useSettingsStore()
@@ -83,9 +110,10 @@ export function useEditorPane(defaults = {}) {
         state.saveStatus = 'unsaved'
     }
 
-    async function saveFile() {
+    async function saveFile(saveType = 'manual') {
         if (!state.currentFile) return
         state.saveStatus = 'saving'
+        state.lastSaveType = saveType
 
         const startTime = Date.now()
 
@@ -141,7 +169,7 @@ export function useEditorPane(defaults = {}) {
         const interval = settings.autosaveMinutes * 60 * 1000
 
         localAutoSaveTimer = setInterval(() => {
-            if (state.isDirty) saveFile()
+            if (state.isDirty) saveFile('auto')
         }, interval)
     }
 

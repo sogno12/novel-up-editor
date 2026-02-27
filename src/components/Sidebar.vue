@@ -392,8 +392,15 @@ async function doSyncAllLocal() {
   try {
     const filesToSync = [...localUnsyncedFiles.value]
     for (const file of filesToSync) {
-      await drive.pushFile(file)
+      await drive.pushFile(file, true) // 일괄 동기화 중에는 개별 로그 업로드 생략
     }
+
+    // 모든 원고 파일 업로드 완료 후, 마지막에 로그 파일 딱 한 번만 통합 업로드
+    if (filesToSync.length > 0) {
+      const logStore = (await import('../stores/logStore')).useLogStore()
+      await logStore.uploadToDrive()
+    }
+
     showSyncAllModal.value = false
   } catch (error) {
     console.error('일괄 업로드 실패:', error)
@@ -668,7 +675,9 @@ async function doSyncAction(mode) {
 
       newFile.content = localData.content
       await localStore.saveFileLocal(newFile)
-      await drive.pushFile(newFile)
+
+      // 사본 업로드 시에는 로그 푸시 생략 (단순 복사이므로 로그 변화 없음)
+      await drive.pushFile(newFile, true)
 
       // 원본은 클라우드 것으로 풀하기
       await drive.pullFile(syncTarget.value)

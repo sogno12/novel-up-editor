@@ -315,7 +315,7 @@ watch(() => props.pane.currentFile, (newFile, oldFile) => {
 }, { immediate: true })
 
 // ─── 수정 로그 기록 로직 ───
-function generateAndSaveLog(currentContent, fileInfo) {
+function generateAndSaveLog(fileInfo, saveType = 'manual') {
   if (!fileInfo || !currentSession.value.openedAt) return
 
   const savedAt = Date.now()
@@ -342,6 +342,7 @@ function generateAndSaveLog(currentContent, fileInfo) {
     writingType: currentSession.value.writingType,
     openedAt: new Date(currentSession.value.openedAt).toISOString(),
     savedAt: new Date(savedAt).toISOString(),
+    saveType: saveType,
     workMinutes: defaultWorkMinutes,
     charsBefore: {
       withSpaces: currentSession.value.charsBeforeWith,
@@ -365,7 +366,7 @@ function generateAndSaveLog(currentContent, fileInfo) {
 // 저장이 완료(saving -> saved)되었을 때 로그 생성
 watch(() => props.pane.saveStatus, (newStatus, oldStatus) => {
   if (newStatus === 'saved' && oldStatus === 'saving') {
-    generateAndSaveLog(props.pane.content, props.pane.currentFile)
+    generateAndSaveLog(props.pane.currentFile, props.pane.lastSaveType)
   }
 })
 
