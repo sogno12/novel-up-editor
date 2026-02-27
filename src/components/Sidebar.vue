@@ -6,14 +6,16 @@
       <div class="sidebar-title">
         <span class="sidebar-icon">📚</span>
         <span class="sidebar-name">Novel Up</span>
+        <button class="btn-icon" @click="handleImportClick(false)" title="파일 단위로 통째로 가져오기"
+          :disabled="drive.isLoadingFiles">📄</button>
+        <button class="btn-icon" @click="handleImportClick(true)" title="폴더 통째로 가져오기" :disabled="drive.isLoadingFiles"
+          style="margin-right: 4px;">📁</button>
       </div>
       <div style="display:flex;gap:2px">
         <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
           title="드라이브로부터 받기">
           <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
         </button>
-        <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기"
-          :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
       </div>
     </div>
 
@@ -31,6 +33,8 @@
           <span class="novel-current-name">{{ drive.currentNovel?.name || '소설 선택' }}</span>
           <span class="novel-arrow">{{ showNovelDropdown ? '▲' : '▼' }}</span>
         </div>
+        <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기"
+          :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
         <button class="btn-icon novel-delete-btn" v-if="drive.currentNovel"
           @click.stop="confirmDeleteNovel(drive.currentNovel)" title="이 소설 삭제">✕</button>
       </div>
@@ -82,6 +86,12 @@
         <button class="btn btn-ghost" style="margin-top:12px;font-size:13px" @click="showNewFileModal = true">첫 화 만들기
           ＋</button>
       </div>
+      <!-- 동기화 진행 상황 표시 -->
+      <div v-if="syncQueue.isSyncing" class="sidebar-loading"
+        style="font-size: 11px; padding: 8px; color: var(--accent);">
+        <span class="spin">⟳</span> 백그라운드 구글 업로드 중... ({{ syncQueue.queue.length }}개 남음)
+      </div>
+
       <div v-for="(file, idx) in drive.files" :key="file.id" class="file-item"
         :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }"
         @click="handleFileClick(file)">
@@ -338,12 +348,15 @@ import { useAuthStore } from '../stores/auth'
 import { useDriveStore } from '../stores/drive'
 import { useEditorStore } from '../stores/editor'
 import { usePaneStore } from '../stores/pane'
+import { useSyncQueueStore } from '../stores/syncQueue'
+import { openLocalImportDialog } from '../utils/fileImport'
 
 const emit = defineEmits(['open-settings', 'open-logs'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const editor = useEditorStore()
 const pane = usePaneStore()
+const syncQueue = useSyncQueueStore()
 
 // 로딩 중이면 조작 잠금
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
@@ -561,6 +574,22 @@ async function createFile() {
     if (created) await openFile(created)
   } finally {
     isCreating.value = false
+  }
+}
+
+// ─── 대량 가져오기 로직 ───
+async function handleImportClick(isDirectory) {
+  if (isLocked.value || !drive.currentNovel) return
+  try {
+    const importedFiles = await openLocalImportDialog(isDirectory)
+
+    if (importedFiles && importedFiles.length > 0) {
+      console.log(`[Import] ${importedFiles.length}개의 파일을 가져옵니다.`)
+      // 가져온 파일을 로컬 DB에 넣고, 뒷단 업로드 지시
+      await drive.enqueueImportedFiles(drive.currentNovel.id, importedFiles)
+    }
+  } catch (err) {
+    console.error('[Import] 대량 가져오기 중 에러:', err)
   }
 }
 

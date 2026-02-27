@@ -30,10 +30,12 @@
 import { ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useLocalStore } from '../stores/local'
+import { useSyncQueueStore } from '../stores/syncQueue'
 import { hashPin } from '../utils/crypto'
 
 const authStore = useAuthStore()
 const localStore = useLocalStore()
+const syncQueueStore = useSyncQueueStore()
 
 const currentPin = ref('')
 const error = ref(false)
@@ -65,6 +67,10 @@ function processUnlock() {
     if (profile.pinHash === inputHash) {
         // 성공 시: 마스터 키 메모리 적재 및 DB 마운트
         localStore.mountUserDatabase(profile.id, currentPin.value)
+
+        // 🚨 [보안/예외 처리] ephemeralPin이 적재되어 복호화 준비가 완료된 직후에만 큐 실행
+        syncQueueStore.hydrateQueue()
+
         authStore.viewState = 'editor'
     } else {
         // 실패

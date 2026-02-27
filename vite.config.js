@@ -45,5 +45,10 @@ export default defineConfig({
     port: 39024,
     strictPort: true,
     host: true,
+  },
+  build: {
+    rollupOptions: {
+      external: [/^@tauri-apps\//]
+    }
   }
 })

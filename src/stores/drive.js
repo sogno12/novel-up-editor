@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useAuthStore } from './auth'
 import { useLocalStore } from './local'
+import { useSyncQueueStore } from './syncQueue'
 
 const BASE = 'https://www.googleapis.com/drive/v3'
 const UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3'
@@ -371,7 +372,34 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     async function deleteFile(fileId) {
-        // 일단 로컬에서만 지움. 실제 구글 삭제 연동은 양방향 동기화 구현 시 처리
+        const auth = useAuthStore()
+
+        // [삭제 연동] 구글 드라이브 리모트 삭제 (오프라인/로컬 파일이 아닐 경우)
+        if (!fileId.startsWith('local_')) {
+            if (!auth.isLoggedIn) {
+                throw new Error("동기화 로그인이 필요합니다.")
+            }
+            if (auth.isExpired) {
+                auth.expireSession()
+                auth.login()
+                throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
+            }
+
+            try {
+                await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
+                console.log(`[Drive] Deleted remote file: ${fileId}`)
+            } catch (e) {
+                console.error('[Drive] Failed to delete remote file:', e)
+                if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
+                    auth.expireSession()
+                    auth.login()
+                    throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
+                }
+                throw e // 에러 시 로컬 삭제 중단
+            }
+        }
+
+        // 로컬 DB 삭제
         const localStore = useLocalStore()
         await localStore.deleteFileLocal(fileId)
         files.value = files.value.filter(f => f.id !== fileId)
@@ -381,7 +409,23 @@ export const useDriveStore = defineStore('drive', () => {
         const auth = useAuthStore()
         if (!auth.isLoggedIn) return
 
-        await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
+        if (auth.isExpired) {
+            auth.expireSession()
+            auth.login()
+            throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
+        }
+
+        try {
+            await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
+        } catch (e) {
+            if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
+                auth.expireSession()
+                auth.login()
+                throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
+            }
+            throw e
+        }
+
         novels.value = novels.value.filter(n => n.id !== novelId)
         if (currentNovel.value?.id === novelId) {
             currentNovel.value = null
@@ -450,11 +494,15 @@ export const useDriveStore = defineStore('drive', () => {
                 }
             }
 
-            if (file.id.startsWith('local_')) {
-                // 오프라인 상태에서 생성된 신규 파일 POST
+            // [에러수정] crypto.randomUUID()로 생성된 ID는 local_ 로 시작하지 않음. 정규식으로 UUID 판별 추가
+            const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(file.id);
+            if (file.id.startsWith('local_') || isUUID) {
+                // 오프라인 상태에서 생성된 신규 파일 POST (구글에 새로 등록)
                 const meta = { name: file.name, parents: [file.novelId], mimeType: 'text/markdown' }
                 const form = new FormData()
                 form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
+                // 🚨 Decryption Issue 🚨 : localStore.getFileLocal(file.id) returns the decrypted plaintext here,
+                // so freshContent is already the decrypted content ready to be sent to Google.
                 form.append('file', new Blob([freshContent], { type: 'text/markdown' }))
 
                 const res = await fetchWithAuth(`${UPLOAD_BASE}/files?uploadType=multipart`, {
@@ -463,9 +511,11 @@ export const useDriveStore = defineStore('drive', () => {
                 })
                 const cloudFile = await res.json()
 
+                // ID 스와핑 처리를 위한 명시적 작업 (Memory Arrays 갱신)
                 const oldId = file.id
                 file.id = cloudFile.id
                 await localStore.deleteFileLocal(oldId)
+                console.log(`[Drive] ID Swapped: ${oldId} -> ${file.id}`)
             } else {
                 // 기존 파일 내용 PATCH
                 await fetchWithAuth(`${UPLOAD_BASE}/files/${file.id}?uploadType=media`, {
@@ -550,12 +600,75 @@ export const useDriveStore = defineStore('drive', () => {
         error.value = null
     }
 
+    // === 대량 가져오기 매니저 ===
+    async function enqueueImportedFiles(novelId, importedFilesArray) {
+        if (!novelId || !importedFilesArray || importedFilesArray.length === 0) return
+
+        const localStore = useLocalStore()
+        const syncQueue = useSyncQueueStore()
+
+        // 1. 현재 로컬/온라인에 있는 파일 목록 이름만 추출 (충돌 방지용)
+        const existingNames = files.value.map(f => f.name)
+
+        const filesToEnqueue = []
+
+        for (const impFile of importedFilesArray) {
+            let finalName = impFile.name
+
+            // 🚨 [충돌 방지] 2. 이름 충돌 체킹: 동일한 파일명 존재 시 (1), (2) 형태로 안전 변환
+            // files.value는 로컬(오프라인 DB)과 리모트(구글 드라이브)가 최초 병합된 마스터 리스트이므로 완벽한 충돌 방지가 보장됨
+            let conflictCounter = 1
+            while (existingNames.includes(finalName)) {
+                const baseNameMatch = impFile.name.match(/(.+?)(?:\.md|\.txt)$/)
+                const extMatch = impFile.name.match(/(\.md|\.txt)$/)
+                const base = baseNameMatch ? baseNameMatch[1] : impFile.name
+                const ext = extMatch ? extMatch[1] : ''
+
+                finalName = `${base} (${conflictCounter})${ext}`
+                conflictCounter++
+            }
+
+            existingNames.push(finalName) // 그 다음 순회 충돌 방지
+
+            // 3. 로컬 DB에 암호화 저장 시도 (오프라인 퍼스트)
+            // 브라우저 crypto 혹은 시간값을 활용하여 임시 고유 ID 발급 (명시적인 local_ 접두사 부여)
+            const uuid = typeof crypto !== 'undefined' && crypto.randomUUID
+                ? 'local_' + crypto.randomUUID()
+                : 'local_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
+
+            const newFile = {
+                id: uuid,
+                novelId: novelId,
+                name: finalName,
+                content: impFile.content,
+                localModified: Date.now(),
+                syncStatus: 'pending_upload' // 🌟 큐의 트리거 키워드
+            }
+
+            // IndexedDB에 암호화하여 즉각 저장됨
+            await localStore.saveFileLocal(newFile)
+            files.value.push(newFile)
+            filesToEnqueue.push(newFile.id)
+        }
+
+        // 파일 정렬 렌더링 갱신
+        files.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+        // 4. `syncQueue`에 백그라운드 업로드 지시
+        for (const id of filesToEnqueue) {
+            syncQueue.enqueue(id)
+        }
+
+        return filesToEnqueue
+    }
+
     return {
         novels, files, rootFolderId, currentNovel,
         isLoading, isLoadingFiles, error,
         listNovels, listNovelsLocal, listNovelsRemote, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
         updateFile, pushFile, pullFile, deleteFile, deleteNovel, renameFile,
-        getOrCreateLogFile, readLogFile, updateLogFile, resetStore
+        getOrCreateLogFile, readLogFile, updateLogFile, resetStore,
+        enqueueImportedFiles
     }
 })

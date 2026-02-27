@@ -23,6 +23,16 @@
       "csp": null
     }
   },
+  "tauri": {
+    "allowlist": {
+      "dialog": {
+        "all": true
+      },
+      "fs": {
+        "all": true
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

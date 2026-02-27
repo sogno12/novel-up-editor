@@ -35,10 +35,12 @@
 import { ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useLocalStore } from '../stores/local'
+import { useSyncQueueStore } from '../stores/syncQueue'
 import { hashPin } from '../utils/crypto'
 
 const authStore = useAuthStore()
 const localStore = useLocalStore()
+const syncQueueStore = useSyncQueueStore()
 
 const step = ref(1)
 const firstPin = ref('')
@@ -80,6 +82,9 @@ async function processSubmit() {
 
             // 마스터키를 메모리에 적재하며 DB 동적 마운트 (AES 암호화 상태 준비)
             localStore.mountUserDatabase(profile.id, currentPin.value)
+
+            // 🚨 [보안/예외 처리] ephemeralPin이 적재되어 복호화 준비가 완료된 직후에만 큐 실행
+            syncQueueStore.hydrateQueue()
 
             authStore.viewState = 'editor'
         } else {

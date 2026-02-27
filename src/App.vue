@@ -46,6 +46,7 @@ import { useSettingsStore } from './stores/settings'
 import { usePaneStore } from './stores/pane'
 import { useLogStore } from './stores/logStore'
 import { useLocalStore } from './stores/local'
+import { useSyncQueueStore } from './stores/syncQueue'
 import { useAlertStore } from './stores/alertStore'
 
 import LoginScreen from './components/LoginScreen.vue'
@@ -66,6 +67,7 @@ const settings = useSettingsStore()
 const pane = usePaneStore()
 const logStore = useLogStore()
 const localStore = useLocalStore()
+const syncQueue = useSyncQueueStore()
 
 const showSettings = ref(false)
 const showLogDashboard = ref(false)
@@ -84,7 +86,6 @@ watch(() => auth.viewState, async (newState) => {
     try {
       // 로컬 데이터를 불러옵니다. (mountUserDatabase가 끝난 상태)
       await drive.listNovelsLocal()
-
       // 로컬에 데이터가 없고 구글 연동이 안된 상태 안내 (오프라인 모드)
       if (drive.novels.length === 0 && !auth.isLoggedIn) {
         useAlertStore().showAlert('구글 드라이브와 연동되지 않은 오프라인 모드입니다.\n\n기존 작업물을 불러오려면 왼쪽 상단의 [☁️ 드라이브로부터 받기] 버튼을 눌러 연동해주세요.', '오프라인 전용 모드')
@@ -99,6 +100,20 @@ watch(() => auth.viewState, async (newState) => {
       }
     } catch (e) {
       console.error("Editor init failed", e)
+    }
+  }
+})
+
+// === 백그라운드 큐 자동 재개 로직 ===
+// 사용자 응답 방치 후 토큰 만료 처리된 뒤, 재로그인 성공 시 멈춰있던 큐를 다시 돌립니다.
+watch(() => auth.isExpired, (isNowExpired, wasExpired) => {
+  if (wasExpired === true && isNowExpired === false) {
+    if (auth.viewState === 'editor') {
+      console.log('[App] Token refreshed successfully. Resuming sync queue...')
+      syncQueue.processQueue()
+      // 로그 및 리스트도 리프레시
+      logStore.syncWithDrive()
+      drive.listNovelsRemote()
     }
   }
 })
