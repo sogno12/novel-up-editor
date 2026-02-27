@@ -1,11 +1,5 @@
 import { defineStore } from 'pinia'
-import localforage from 'localforage'
-
-// Configure localforage instance for logs
-const logDB = localforage.createInstance({
-    name: 'NovelUp',
-    storeName: 'logs'
-})
+import { useLocalStore } from './local'
 
 export const useLogStore = defineStore('log', {
     state: () => ({
@@ -20,8 +14,9 @@ export const useLogStore = defineStore('log', {
         // 앱 초기화 시 로컬 저장소에서 로그를 불러옵니다.
         async initLogs() {
             try {
-                const storedLogs = await logDB.getItem('novel_logs')
-                if (storedLogs) {
+                const localStore = useLocalStore()
+                const storedLogs = await localStore.getLogsLocal()
+                if (storedLogs && storedLogs.length > 0) {
                     this.logs = storedLogs
                 }
                 this.isInitialized = true
@@ -54,13 +49,14 @@ export const useLogStore = defineStore('log', {
             }
         },
 
-        // 현재 상태를 IndexedDB에 저장합니다.
+        // 현재 상태를 암호화하여 로컬 DB에 저장합니다.
         async saveLogs() {
             try {
-                await logDB.setItem('novel_logs', JSON.parse(JSON.stringify(this.logs)))
+                const localStore = useLocalStore()
+                await localStore.saveLogsLocal(this.logs)
                 this.triggerDebouncedSync()
             } catch (error) {
-                console.error('Failed to save logs to IndexedDB:', error)
+                console.error('Failed to save logs to local store:', error)
             }
         },
 

@@ -59,7 +59,12 @@
       <div class="chapter-actions">
         <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
           title="모든 로컬 변경사항을 구글 드라이브에 업로드합니다">
-          ☁️⬆️ 일괄 업로드 ({{ localUnsyncedFiles.length }})
+          ☁️⬆️({{ localUnsyncedFiles.length }})
+        </button>
+        <button v-if="remoteNewerFiles.length > 0" class="btn btn-secondary sync-all-btn" @click="confirmPullAll"
+          title="모든 구글 드라이브의 새 내용을 다운로드합니다"
+          style="background-color: var(--accent-glow); margin-right: 4px; border-color: transparent;">
+          ☁️⬇️({{ remoteNewerFiles.length }})
         </button>
         <button class="btn-icon" @click="showNewFileModal = true" title="새 화 추가">＋</button>
         <button class="btn-icon split-pane-btn" @click="pane.toggleSplit()"
@@ -122,8 +127,11 @@
             <span>⚙</span> 설정
           </button>
           <div class="user-menu-divider"></div>
+          <button class="user-menu-item" @click="auth.switchProfile(); showUserMenu = false">
+            <span>🔄</span> 잠금 및 계정 전환
+          </button>
           <button class="user-menu-item danger" @click="showLogoutModal = true; showUserMenu = false">
-            <span>⏻</span> 로그아웃
+            <span>⏻</span> 기기에서 계정 지우기
           </button>
         </div>
         <div class="user-bottom" @click="showUserMenu = !showUserMenu" ref="userMenuRef">
@@ -238,8 +246,8 @@
         <button class="btn-icon" @click="showLogoutModal = false">✕</button>
       </div>
       <p style="color:var(--text-secondary);line-height:1.7">
-        로그아웃 하시겠습니까?<br />
-        <span style="font-size:12px;color:var(--text-muted)">저장되지 않은 내용은 로컬에 보관됩니다.</span>
+        정말 이 기기에서 계정을 <strong>영구 삭제</strong>하시겠습니까?<br />
+        <span style="font-size:12px;color:var(--danger)">주의: 모든 오프라인 로컬 데이터가 즉시 삭제됩니다!</span>
       </p>
       <div class="modal-footer">
         <button class="btn btn-ghost" @click="showLogoutModal = false">취소</button>
@@ -258,15 +266,16 @@
       <p style="color:var(--text-secondary);line-height:1.7" v-html="syncModalText"></p>
 
       <!-- 충돌 해결용 추가 액션 버튼들 -->
-      <div class="modal-footer" v-if="syncTarget.syncStatus === 'conflict'">
-        <button class="btn btn-ghost" @click="syncTarget = null" :disabled="isSyncing">취소</button>
-        <button class="btn btn-secondary" @click="doSyncAction('duplicate')" :disabled="isSyncing">사본으로 따로 저장</button>
-        <button class="btn btn-danger" @click="doSyncAction('pull-force')" :disabled="isSyncing">
-          <span v-if="isSyncing" class="spin">⟳</span><span v-else>구글 것으로 덮어쓰기(Pull)</span>
-        </button>
+      <div class="modal-footer stack-footer" v-if="syncTarget.syncStatus === 'conflict'">
         <button class="btn btn-primary" @click="doSyncAction('push-force')" :disabled="isSyncing">
-          <span v-if="isSyncing" class="spin">⟳</span><span v-else>내 로컬버전 채택(Push)</span>
+          <span v-if="isSyncing" class="spin">⟳</span><span v-else>내 로컬 채택 (내용 보존)</span>
         </button>
+        <button class="btn btn-danger" @click="doSyncAction('pull-force')" :disabled="isSyncing">
+          <span v-if="isSyncing" class="spin">⟳</span><span v-else>구글 문서로 덮어쓰기</span>
+        </button>
+        <button class="btn btn-secondary" @click="doSyncAction('duplicate')" :disabled="isSyncing">사본으로 따로 저장
+          (안전)</button>
+        <button class="btn btn-ghost" @click="syncTarget = null" :disabled="isSyncing">취소</button>
       </div>
       <!-- 일반 Push / Pull 액션 버튼 -->
       <div class="modal-footer" v-else>
@@ -295,6 +304,27 @@
         <button class="btn btn-primary" @click="doSyncAllLocal" :disabled="isSyncingAll">
           <span v-if="isSyncingAll" class="spin">⟳</span>
           <span v-else>모두 업로드</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 일괄 클라우드 다운로드(Pull All) 재확인 모달 -->
+  <div class="modal-backdrop" v-if="showPullAllModal" @click.self="showPullAllModal = false">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">일괄 클라우드 다운로드</span>
+        <button class="btn-icon" @click="showPullAllModal = false">✕</button>
+      </div>
+      <p style="color:var(--text-secondary);line-height:1.7">
+        클라우드에 있는 새로운 내용 <strong style="color:var(--accent)">{{ remoteNewerFiles.length }}개</strong>의 파일을<br />로컬 기기로 모두
+        다운로드하시겠습니까?
+      </p>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" @click="showPullAllModal = false" :disabled="isPullingAll">취소</button>
+        <button class="btn btn-primary" @click="doPullAllRemote" :disabled="isPullingAll">
+          <span v-if="isPullingAll" class="spin">⟳</span>
+          <span v-else>모두 다운로드</span>
         </button>
       </div>
     </div>
@@ -337,13 +367,23 @@ const isSyncing = ref(false)
 
 const showSyncAllModal = ref(false)
 const isSyncingAll = ref(false)
+const showPullAllModal = ref(false)
+const isPullingAll = ref(false)
 
 const localUnsyncedFiles = computed(() => {
   return drive.files.filter(f => f.syncStatus === 'local_unsynced')
 })
 
+const remoteNewerFiles = computed(() => {
+  return drive.files.filter(f => f.syncStatus === 'remote_newer')
+})
+
 function confirmSyncAll() {
   showSyncAllModal.value = true
+}
+
+function confirmPullAll() {
+  showPullAllModal.value = true
 }
 
 async function doSyncAllLocal() {
@@ -357,9 +397,38 @@ async function doSyncAllLocal() {
     showSyncAllModal.value = false
   } catch (error) {
     console.error('일괄 업로드 실패:', error)
-    alert('업로드 중 오류가 발생했습니다: ' + error.message)
+    if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
+      auth.expireSession()
+      auth.login()
+    } else {
+      alert('업로드 중 오류가 발생했습니다: ' + error.message)
+    }
   } finally {
     isSyncingAll.value = false
+  }
+}
+
+async function doPullAllRemote() {
+  if (isPullingAll.value) return
+  isPullingAll.value = true
+  try {
+    const filesToPull = [...remoteNewerFiles.value]
+    for (const file of filesToPull) {
+      await drive.pullFile(file)
+      if (pane.leftPane.currentFile?.id === file.id) await pane.leftPane.openFile(file)
+      if (pane.rightPane.currentFile?.id === file.id) await pane.rightPane.openFile(file)
+    }
+    showPullAllModal.value = false
+  } catch (error) {
+    console.error('일괄 다운로드 실패:', error)
+    if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
+      auth.expireSession()
+      auth.login()
+    } else {
+      alert('다운로드 중 오류가 발생했습니다: ' + error.message)
+    }
+  } finally {
+    isPullingAll.value = false
   }
 }
 
@@ -608,7 +677,12 @@ async function doSyncAction(mode) {
     }
   } catch (error) {
     console.error('동기화 실패:', error)
-    alert('동기화 중 오류가 발생했습니다. ' + error.message)
+    if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
+      auth.expireSession()
+      auth.login()
+    } else {
+      alert('동기화 중 오류가 발생했습니다. ' + error.message)
+    }
   } finally {
     isSyncing.value = false
     syncTarget.value = null
@@ -1116,5 +1190,15 @@ async function doSyncAction(mode) {
   font-size: 11px;
   line-height: 1.4;
   flex-shrink: 0;
+}
+
+.stack-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stack-footer .btn {
+  width: 100%;
 }
 </style>

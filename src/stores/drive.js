@@ -32,8 +32,8 @@ export const useDriveStore = defineStore('drive', () => {
 
         const res = await fetch(url, fetchOptions)
 
-        if (res.status === 401 || res.status === 403) {
-            console.warn('구글 토큰이 만료되었거나 권한이 없습니다. 로그아웃 처리 대기.')
+        if (res.status === 401) {
+            console.warn('구글 토큰이 만료되었습니다. 재로그인 처리 대기.')
             const auth = useAuthStore()
             auth.isExpired = true
             throw new Error('TOKEN_EXPIRED')
@@ -235,8 +235,16 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     async function getFileContent(fileId) {
-        const res = await fetchWithAuth(`${BASE}/files/${fileId}?alt=media`)
-        return await res.text()
+        try {
+            const res = await fetchWithAuth(`${BASE}/files/${fileId}?alt=media`)
+            return await res.text()
+        } catch (e) {
+            if (e.message && e.message.includes('Use Export')) {
+                const res = await fetchWithAuth(`${BASE}/files/${fileId}/export?mimeType=text/plain`)
+                return await res.text()
+            }
+            throw e
+        }
     }
 
     async function createNovel(name) {
@@ -431,8 +439,20 @@ export const useDriveStore = defineStore('drive', () => {
 
         try {
             const localStore = useLocalStore()
-            const res = await fetchWithAuth(`${BASE}/files/${file.id}?alt=media`)
-            const content = await res.text()
+            let content = ''
+
+            try {
+                const res = await fetchWithAuth(`${BASE}/files/${file.id}?alt=media`)
+                content = await res.text()
+            } catch (e) {
+                // 구글 문서(Docs) 포맷인 경우 Export API를 통해 다운로드 시도
+                if (e.message && e.message.includes('Use Export')) {
+                    const res = await fetchWithAuth(`${BASE}/files/${file.id}/export?mimeType=text/plain`)
+                    content = await res.text()
+                } else {
+                    throw e
+                }
+            }
 
             file.content = content
             file.syncStatus = 'synced'
@@ -459,12 +479,21 @@ export const useDriveStore = defineStore('drive', () => {
         })
     }
 
+    // 메모리 누수 방지: 계정 전환 시 이전 유저의 목록 잔재 날리기
+    function resetStore() {
+        novels.value = []
+        files.value = []
+        currentNovel.value = null
+        rootFolderId.value = null
+        error.value = null
+    }
+
     return {
         novels, files, rootFolderId, currentNovel,
         isLoading, isLoadingFiles, error,
         listNovels, listNovelsLocal, listNovelsRemote, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
         updateFile, pushFile, pullFile, deleteFile, deleteNovel, renameFile,
-        getOrCreateLogFile, readLogFile, updateLogFile
+        getOrCreateLogFile, readLogFile, updateLogFile, resetStore
     }
 })
