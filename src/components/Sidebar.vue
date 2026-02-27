@@ -246,6 +246,42 @@
     </div>
   </div>
 
+  <!-- 폴더 가져오기 모달 -->
+  <div class="modal-backdrop" v-if="showImportFolderModal" @click.self="showImportFolderModal = false">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">폴더 가져오기</span>
+        <button class="btn-icon" @click="showImportFolderModal = false">✕</button>
+      </div>
+
+      <div style="margin-bottom: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <label class="radio-label">
+          <input type="radio" v-model="importFolderMode" value="new" />
+          <span>새 소설로 만들기</span>
+        </label>
+
+        <div v-if="importFolderMode === 'new'" style="padding-left: 24px;">
+          <input v-model="importFolderNewNovelName" class="input" placeholder="새 소설 이름 입력"
+            @keyup.enter="proceedFolderImport" />
+        </div>
+
+        <label class="radio-label">
+          <input type="radio" v-model="importFolderMode" value="current" :disabled="!drive.currentNovel" />
+          <span>현재 소설({{ drive.currentNovel?.name || '없음' }})에 추가하기</span>
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" @click="showImportFolderModal = false" :disabled="drive.isLoading">취소</button>
+        <button class="btn btn-primary" @click="proceedFolderImport"
+          :disabled="isImportFolderDisabled || drive.isLoading">
+          <span v-if="drive.isLoading">처리 중...</span>
+          <span v-else>폴더 선택</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
 
 
   <!-- 로그아웃 확인 -->
@@ -370,6 +406,18 @@ const newNovelName = ref('')
 const newFileName = ref('')
 const deleteTarget = ref(null)
 const deleteNovelTarget = ref(null)
+
+// 폴더 가져오기용 ref들
+const showImportFolderModal = ref(false)
+const importFolderMode = ref('new') // 'new' | 'current'
+const importFolderNewNovelName = ref('')
+const isImportFolderDisabled = computed(() => {
+  if (importFolderMode.value === 'new') {
+    return !importFolderNewNovelName.value.trim()
+  }
+  return !drive.currentNovel
+})
+
 const dropdownRef = ref(null)
 const userMenuRef = ref(null)
 const isCreating = ref(false)  // 새 파일/소설 생성 중 이중 클릭 방지
@@ -579,17 +627,81 @@ async function createFile() {
 
 // ─── 대량 가져오기 로직 ───
 async function handleImportClick(isDirectory) {
-  if (isLocked.value || !drive.currentNovel) return
-  try {
-    const importedFiles = await openLocalImportDialog(isDirectory)
+  if (isLocked.value) return
 
+  if (isDirectory) {
+    showImportFolderModal.value = true
+    importFolderMode.value = drive.currentNovel ? 'current' : 'new'
+    importFolderNewNovelName.value = ''
+    return
+  }
+
+  // 파일 단위로 가져오기 (단일/복수 파일 선택) -> 현재 소설이 있어야만 가능
+  if (!drive.currentNovel) {
+    alert('파일을 추가할 소설을 먼저 선택하거나 만들어주세요.')
+    return
+  }
+
+  try {
+    const importedFiles = await openLocalImportDialog(false)
     if (importedFiles && importedFiles.length > 0) {
       console.log(`[Import] ${importedFiles.length}개의 파일을 가져옵니다.`)
-      // 가져온 파일을 로컬 DB에 넣고, 뒷단 업로드 지시
       await drive.enqueueImportedFiles(drive.currentNovel.id, importedFiles)
     }
   } catch (err) {
     console.error('[Import] 대량 가져오기 중 에러:', err)
+  }
+}
+
+// 중복 소설명 처리 헬퍼
+function getUniqueNovelName(baseName) {
+  let uniqueName = baseName
+  let counter = 1
+  while (drive.novels.some(n => n.name === uniqueName)) {
+    uniqueName = `${baseName} (${counter})`
+    counter++
+  }
+  return uniqueName
+}
+
+async function proceedFolderImport() {
+  if (isImportFolderDisabled.value || isLocked.value) return
+
+  try {
+    // 1. 임시로 창을 닫기 (다이얼로그 띄우는 중임을 위해)
+    showImportFolderModal.value = false
+
+    // 2. 파일 폴더 선택
+    const importedFiles = await openLocalImportDialog(true)
+
+    if (!importedFiles || importedFiles.length === 0) return
+
+    drive.isLoading = true
+
+    let targetNovelId = null
+
+    // 3. 새 소설 모드일 경우 소설 먼저 생성
+    if (importFolderMode.value === 'new') {
+      const uniqueName = getUniqueNovelName(importFolderNewNovelName.value.trim())
+      const novel = await drive.createNovel(uniqueName)
+      targetNovelId = novel.id
+      // 새 소설 선택하기
+      const created = drive.novels.find(n => n.id === targetNovelId)
+      if (created) await selectNovel(created)
+    } else {
+      targetNovelId = drive.currentNovel.id
+    }
+
+    // 4. 업로드 큐에 등록
+    if (targetNovelId) {
+      console.log(`[Import] ${importedFiles.length}개의 파일을 소설(${targetNovelId})로 가져옵니다.`)
+      await drive.enqueueImportedFiles(targetNovelId, importedFiles)
+    }
+
+  } catch (err) {
+    console.error('[Import] 폴더 가져오기 진행 중 에러:', err)
+  } finally {
+    drive.isLoading = false
   }
 }
 
@@ -780,6 +892,27 @@ async function doSyncAction(mode) {
 .sidebar-name {
   font-weight: 600;
   font-size: 15px;
+}
+
+.radio-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.radio-label input[type="radio"] {
+  accent-color: var(--accent);
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.radio-label input[type="radio"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .sidebar-user {
