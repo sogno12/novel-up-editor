@@ -72,12 +72,13 @@ export const useSettingsStore = defineStore('settings', () => {
 
     const autosaveEnabled = ref(saved.autosaveEnabled ?? (import.meta.env.VITE_AUTOSAVE_ENABLED !== 'false'))
     const autosaveMinutes = ref(saved.autosaveMinutes ?? (Number(import.meta.env.VITE_AUTOSAVE_INTERVAL) || 3))
+    const autoLockTimeout = ref(saved.autoLockTimeout ?? (Number(import.meta.env.VITE_AUTOLOCK_TIMEOUT_MINUTES) || 0))
 
     const theme = ref(saved.theme || 'dark')
     const fontFamily = ref(saved.fontFamily || 'serif')
     const fontSize = ref(saved.fontSize || 100)
     const lineHeight = ref(saved.lineHeight || 2.0)
-    const paragraphSpacing = ref(saved.paragraphSpacing || 100)
+    const paragraphSpacing = ref(saved.paragraphSpacing || 50)
     const editorPadding = ref(saved.editorPadding !== undefined ? saved.editorPadding : 20)
     const editorWidth = ref(saved.editorWidth || '720px')
     const editorAlign = ref(saved.editorAlign || 'center')
@@ -192,6 +193,11 @@ export const useSettingsStore = defineStore('settings', () => {
         save()
     }
 
+    function setAutoLockTimeout(m) {
+        autoLockTimeout.value = m
+        save()
+    }
+
     function save() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             theme: theme.value,
@@ -205,12 +211,13 @@ export const useSettingsStore = defineStore('settings', () => {
             customColors: customColors.value,
             autosaveEnabled: autosaveEnabled.value,
             autosaveMinutes: autosaveMinutes.value,
+            autoLockTimeout: autoLockTimeout.value,
         }))
     }
 
     return {
-        theme, fontFamily, fontSize, lineHeight, paragraphSpacing, editorPadding, customColors, editorWidth, editorAlign, autosaveEnabled, autosaveMinutes,
-        applyAll, setTheme, setFont, setFontSize, setLineHeight, setParagraphSpacing, setEditorPadding, setCustomColor, setEditorWidth, setEditorAlign, setAutosaveEnabled, setAutosaveMinutes,
+        theme, fontFamily, fontSize, lineHeight, paragraphSpacing, editorPadding, customColors, editorWidth, editorAlign, autosaveEnabled, autosaveMinutes, autoLockTimeout,
+        applyAll, setTheme, setFont, setFontSize, setLineHeight, setParagraphSpacing, setEditorPadding, setCustomColor, setEditorWidth, setEditorAlign, setAutosaveEnabled, setAutosaveMinutes, setAutoLockTimeout,
         THEMES: Object.keys(THEMES),
         FONTS: Object.keys(FONTS),
     }

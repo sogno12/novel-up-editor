@@ -3,6 +3,8 @@ import { ref, computed, shallowRef } from 'vue'
 import { useLocalStore } from './local'
 import { useDriveStore } from './drive'
 import { useLogStore } from './logStore'
+import { useSyncQueueStore } from './syncQueue'
+import { hashPin } from '../utils/crypto'
 
 export const useAuthStore = defineStore('auth', () => {
     const accessToken = ref(localStorage.getItem('google_access_token') || null)
@@ -91,8 +93,42 @@ export const useAuthStore = defineStore('auth', () => {
             await initGIS();
         }
 
-        // 등록된 로컬 프로필이 있으면 프로필 선택 창으로, 없으면 구글 로그인(혹은 첫 화면)으로 이동
+        // 등록된 로컬 프로필이 있으면 프로필 선택 창으로, 없으면 프로필 추가 창으로 이동 (fallback)
         if (profiles.length > 0) {
+            // [Phase 1: F5 새로고침 방어] SessionStorage 기반 자동 복구
+            const savedProfileId = sessionStorage.getItem('active_profile_id')
+            const savedPin64 = sessionStorage.getItem('active_profile_pin')
+
+            if (savedProfileId && savedPin64) {
+                try {
+                    const rawPin = atob(savedPin64)
+                    const targetProfile = await localStore.getProfile(savedProfileId)
+
+                    if (targetProfile && targetProfile.pinHash === hashPin(rawPin)) {
+                        console.log('[Auth] Restoring session from F5 refresh...')
+                        userProfile.value = targetProfile
+                        localStore.mountUserDatabase(targetProfile.id, rawPin)
+
+                        const syncQueueStore = useSyncQueueStore()
+                        // 락 해제 후 대기하던 큐 복구
+                        syncQueueStore.hydrateQueue()
+
+                        viewState.value = 'editor'
+
+                        // 구글 토큰이 유효한 상태라면 백그라운드 프로필 갱신 (선택적)
+                        if (accessToken.value && !isExpired.value) {
+                            _fetchProfile().catch(() => { })
+                        }
+                        return
+                    }
+                } catch (e) {
+                    console.warn('[Auth] F5 Session restore failed:', e)
+                    sessionStorage.removeItem('active_profile_id')
+                    sessionStorage.removeItem('active_profile_pin')
+                }
+            }
+
+            // 복구 실패 또는 저장된 세션이 없을 경우 기본 메뉴
             viewState.value = 'profiles'
         } else {
             viewState.value = 'profiles' // 프로필 화면에서 텅 빈 상태로 띄움 (Add New 버튼)
@@ -133,6 +169,27 @@ export const useAuthStore = defineStore('auth', () => {
                 throw new Error(`HTTP error! status: ${res.status}`)
             }
             const data = await res.json()
+
+            // 🚨 [보안] 교차 계정 덮어쓰기 식별 (Cross-Profile Override 방어)
+            // 이미 707로 로그인하여 IndexedDB를 열었는데,
+            // 세션 갱신을 위해 구글 로그인 창에서 909 계정으로 잘못 선택하고 돌아왔을 경우 차단!
+            if (userProfile.value && userProfile.value.id !== data.id) {
+                console.error(`[보안 경고] 원래 로그인된 계정(${userProfile.value.email})이 아닌 엉뚱한 계정(${data.email})으로 연동이 시도되었습니다!`)
+
+                // 받아왔던 잘못된 토큰을 즉각 파기
+                if (typeof window.google !== 'undefined' && window.google.accounts) {
+                    window.google.accounts.oauth2.revoke(accessToken.value)
+                }
+                accessToken.value = null
+                localStorage.removeItem('google_access_token')
+
+                // 인증 실패 처리
+                isExpired.value = true
+
+                // 모달을 통한 경고 띄우기를 위해 throw
+                throw new Error(`CROSS_PROFILE_MISMATCH:${userProfile.value.email}`)
+            }
+
             userProfile.value = data
 
             // 프로필 사진을 Base64로 캐싱하여 오프라인 대비
@@ -147,6 +204,10 @@ export const useAuthStore = defineStore('auth', () => {
                 userProfile.value = data // 임시 저장
                 viewState.value = 'pin_setup'
             } else {
+                // 기존 기기 등록 유저 DB 정보 갱신 (선택적)
+                existingProfile.picture = data.picture // URL 업데이트
+                existingProfile.name = data.name
+
                 // 이미 등록된 기기 -> 백그라운드 구글 갱신 성공으로 간주, 바로 Editor로 진입
                 // (이 경우는 사용자가 프로필 선택(PIN 확인)을 이미 마치고 
                 // 구글 토큰 수동 갱신(Sync)을 눌렀을 때의 콜백임)
@@ -155,6 +216,10 @@ export const useAuthStore = defineStore('auth', () => {
 
         } catch (e) {
             console.error('프로필 조회 실패', e)
+            if (e.message && e.message.startsWith('CROSS_PROFILE_MISMATCH:')) {
+                const requiredEmail = e.message.split(':')[1]
+                alertStore.showAlert(`[계정 불일치 오류]\n\n현재 데스크탑에서 작업 중인 계정(${requiredEmail})이 아닌 다른 구글 계정으로 연동을 시도하셨습니다.\n\n구글 드라이브와 소설 내용이 뒤섞이는 대참사를 방지하기 위해 연결이 차단되었습니다.\n\n반드시 기존 작업 계정(${requiredEmail})으로 로그인해주세요!`)
+            }
         }
     }
 
@@ -175,6 +240,10 @@ export const useAuthStore = defineStore('auth', () => {
         isExpired.value = false
         localStorage.removeItem('google_access_token')
 
+        // F5 새로고침용 세션 정보 완전히 제거
+        sessionStorage.removeItem('active_profile_id')
+        sessionStorage.removeItem('active_profile_pin')
+
         viewState.value = 'profiles'
     }
 
@@ -194,6 +263,8 @@ export const useAuthStore = defineStore('auth', () => {
         userProfile.value = null
         isExpired.value = false
         localStorage.removeItem('google_access_token')
+        sessionStorage.removeItem('active_profile_id')
+        sessionStorage.removeItem('active_profile_pin')
 
         // 해당 유저 IndexedDB 파기
         const localStore = useLocalStore()

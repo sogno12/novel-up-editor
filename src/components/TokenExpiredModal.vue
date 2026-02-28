@@ -27,10 +27,13 @@ import { useAuthStore } from '../stores/auth'
 const auth = useAuthStore()
 
 function handleKeepOffline() {
-  auth.expireSession() // 데이터 삭제 없이 세션만 클리어
+  console.log('handleKeepOffline')
+  // 모달을 닫고 오프라인 모드로 진입하기 위해 isExpired 플래그를 닫음
+  auth.isExpired = false
 }
 
 async function handleRelogin() {
+  console.log('handleRelogin')
   auth.expireSession() // 일단 현재 토큰 내리고
   await auth.login()   // 다시 로그인 플로우 시작
 }

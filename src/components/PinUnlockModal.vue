@@ -68,6 +68,10 @@ function processUnlock() {
         // 성공 시: 마스터 키 메모리 적재 및 DB 마운트
         localStore.mountUserDatabase(profile.id, currentPin.value)
 
+        // SessionStorage에 인증 정보 임시 백업 (새로고침(F5) 시 로그인 유지 목적)
+        sessionStorage.setItem('active_profile_id', profile.id)
+        sessionStorage.setItem('active_profile_pin', btoa(currentPin.value)) // 단순 인코딩
+
         // 🚨 [보안/예외 처리] ephemeralPin이 적재되어 복호화 준비가 완료된 직후에만 큐 실행
         syncQueueStore.hydrateQueue()
 

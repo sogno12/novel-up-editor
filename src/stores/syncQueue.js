@@ -94,8 +94,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
                 console.warn('[SyncQueue] 401 Unauthorized 감지. 큐를 정지(Pause)하고 재로그인을 요청합니다.')
                 const { useAuthStore } = await import('./auth')
                 const auth = useAuthStore()
-                auth.expireSession()
-                auth.login()
+                auth.isExpired = true // 모달만 띄우기
 
                 // 실패한 파일은 큐의 가장 앞에 다시 배치하여 재승인 직후 우선 처리되게 보장
                 if (!queue.value.includes(fileId)) queue.value.unshift(fileId)

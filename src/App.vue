@@ -61,6 +61,8 @@ import LogDashboard from './components/LogDashboard.vue'
 import TokenExpiredModal from './components/TokenExpiredModal.vue'
 import AlertModal from './components/AlertModal.vue'
 
+import { useAutoLock } from './composables/useAutoLock'
+
 const auth = useAuthStore()
 const drive = useDriveStore()
 const editor = useEditorStore()
@@ -69,6 +71,8 @@ const pane = usePaneStore()
 const logStore = useLogStore()
 const localStore = useLocalStore()
 const syncQueue = useSyncQueueStore()
+
+useAutoLock() // 자동 잠금 리스너 활성화
 
 const showSettings = ref(false)
 const showLogDashboard = ref(false)
@@ -109,7 +113,9 @@ watch(() => auth.viewState, async (newState) => {
 // 사용자 응답 방치 후 토큰 만료 처리된 뒤, 재로그인 성공 시 멈춰있던 큐를 다시 돌립니다.
 watch(() => auth.isExpired, (isNowExpired, wasExpired) => {
   if (wasExpired === true && isNowExpired === false) {
-    if (auth.viewState === 'editor') {
+    // 🚨 오프라인 버튼을 눌렀을 때(auth.isLoggedIn이 false일 때) 백그라운드 큐가 돌면서 
+    // 다시 401을 만들고 무한 로그인 팝업루프에 빠지는 것을 명시적으로 차단합니다!
+    if (auth.viewState === 'editor' && auth.isLoggedIn) {
       console.log('[App] Token refreshed successfully. Resuming sync queue...')
       syncQueue.processQueue()
       // 로그 및 리스트도 리프레시

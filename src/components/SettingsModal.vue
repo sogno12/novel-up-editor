@@ -53,7 +53,7 @@
             <button class="btn-icon size-btn"
               @click="settings.setLineHeight(Math.max(1.0, (Number(settings.lineHeight) - 0.1)).toFixed(1))">-</button>
             <span class="size-badge" style="width: 44px; text-align: center;">{{ Number(settings.lineHeight).toFixed(1)
-              }}x</span>
+            }}x</span>
             <button class="btn-icon size-btn"
               @click="settings.setLineHeight(Math.min(3.0, (Number(settings.lineHeight) + 0.1)).toFixed(1))">+</button>
           </div>
@@ -119,7 +119,7 @@
 
       <!-- 자동 임시 저장 설정 -->
       <div class="settings-section">
-        <label class="settings-label">자동 임시 저장</label>
+        <label class="settings-label">자동 임시 저장 및 보안</label>
         <p class="settings-desc">
           초기값은 <code>.env</code> 파일의 설정을 따릅니다.
         </p>
@@ -147,6 +147,23 @@
 
         <p class="settings-desc" style="margin-top:8px">
           즉시 저장: <kbd>Ctrl</kbd> + <kbd>S</kbd>
+        </p>
+
+        <div class="setting-item"
+          style="margin-top: 24px; border-top: 1px dashed var(--border-soft); padding-top: 16px;">
+          <span class="setting-name" style="color: var(--warning)">자동 잠금 시간</span>
+          <select :value="settings.autoLockTimeout" @change="settings.setAutoLockTimeout(Number($event.target.value))"
+            class="input select">
+            <option :value="0">사용 안 함</option>
+            <option :value="5">5분 후</option>
+            <option :value="10">10분 후</option>
+            <option :value="15">15분 후</option>
+            <option :value="30">30분 후</option>
+            <option :value="60">1시간 후</option>
+          </select>
+        </div>
+        <p class="settings-desc" style="margin-top:8px">
+          방치 시 자동으로 보관함이 잠깁니다. (자동 로컬 임시 저장 포함)
         </p>
       </div>
 

@@ -484,8 +484,7 @@ async function doSyncAllLocal() {
   } catch (error) {
     console.error('일괄 업로드 실패:', error)
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
-      auth.expireSession()
-      auth.login()
+      auth.isExpired = true
     } else {
       alertStore.showAlert('업로드 중 오류가 발생했습니다: ' + error.message, '업로드 오류')
     }
@@ -508,8 +507,7 @@ async function doPullAllRemote() {
   } catch (error) {
     console.error('일괄 다운로드 실패:', error)
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
-      auth.expireSession()
-      auth.login()
+      auth.isExpired = true
     } else {
       alertStore.showAlert('다운로드 중 오류가 발생했습니다: ' + error.message, '다운로드 오류')
     }
@@ -850,10 +848,9 @@ async function doSyncAction(mode) {
   } catch (error) {
     console.error('동기화 실패:', error)
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
-      auth.expireSession()
-      auth.login()
+      auth.isExpired = true // 강제로 모달 노출 (불필요한 login() 연쇄 방지)
     } else {
-      alertStore.showAlert('동기화 중 오류가 발생했습니다. ' + error.message, '동기화 오류') // Changed alert to alertStore.showAlert
+      alertStore.showAlert('동기화 중 오류가 발생했습니다. ' + error.message, '동기화 오류')
     }
   } finally {
     isSyncing.value = false

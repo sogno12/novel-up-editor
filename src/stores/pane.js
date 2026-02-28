@@ -111,9 +111,17 @@ export const usePaneStore = defineStore('pane', () => {
         isSidebarOpen.value = !isSidebarOpen.value
     }
 
+    // 🚨 [Auto-Lock & 안전성] 강제 잠금 시 유실 방지를 위한 전체 강제 저장
+    async function saveAllDirtyFiles() {
+        const promises = []
+        if (leftPane.isDirty && leftPane.currentFile) promises.push(leftPane.saveFile())
+        if (splitEnabled.value && rightPane.isDirty && rightPane.currentFile) promises.push(rightPane.saveFile())
+        await Promise.allSettled(promises)
+    }
+
     return {
         leftPane, rightPane,
         splitEnabled, activePane, isMobile, isSidebarOpen,
-        setActivePane, toggleSplit, openInActive, toggleSidebar
+        setActivePane, toggleSplit, openInActive, toggleSidebar, saveAllDirtyFiles
     }
 })
