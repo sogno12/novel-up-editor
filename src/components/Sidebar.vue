@@ -1,9 +1,21 @@
 <template>
-  <aside class="sidebar"
-    :class="{ collapsed: editor.isFocusMode, 'is-loading': drive.isLoading || drive.isLoadingFiles }">
+  <!-- 모바일 백드롭 -->
+  <div v-if="pane.isMobile && pane.isSidebarOpen" class="sidebar-backdrop" @click="pane.toggleSidebar()"></div>
+
+  <aside class="sidebar" :class="{
+    collapsed: editor.isFocusMode,
+    'is-loading': drive.isLoading || drive.isLoadingFiles,
+    'is-mobile': pane.isMobile,
+    'is-open': pane.isSidebarOpen,
+    'is-thin': !pane.isMobile && !pane.isSidebarOpen
+  }">
     <!-- Header -->
-    <div class="sidebar-header">
-      <div class="sidebar-title">
+    <div class="sidebar-header" :class="{ 'header-thin': !pane.isMobile && !pane.isSidebarOpen }">
+      <!-- Thin Bar 모드일 때만 보이는 토글 버튼 -->
+      <button v-if="!pane.isMobile && !pane.isSidebarOpen" class="btn-icon sidebar-toggle-btn"
+        @click="pane.toggleSidebar()" title="사이드바 열기">☰</button>
+
+      <div v-else class="sidebar-title">
         <span class="sidebar-icon">📚</span>
         <span class="sidebar-name">Novel Up</span>
         <button class="btn-icon" @click="handleImportClick(false)" title="파일 단위로 통째로 가져오기"
@@ -11,10 +23,14 @@
         <button class="btn-icon" @click="handleImportClick(true)" title="폴더 통째로 가져오기" :disabled="drive.isLoadingFiles"
           style="margin-right: 4px;">📁</button>
       </div>
-      <div style="display:flex;gap:2px">
+      <div v-if="pane.isMobile || pane.isSidebarOpen" style="display:flex;gap:2px;align-items:center;">
         <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
           title="드라이브로부터 받기">
           <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
+        </button>
+        <button class="btn-icon" @click="pane.toggleSidebar()" title="사이드바 닫기"
+          style="font-size: 14px; margin-left: 4px;">
+          {{ pane.isMobile ? '✕' : '❮' }}
         </button>
       </div>
     </div>
@@ -543,6 +559,9 @@ async function handleFileClick(file) {
   if (isLocked.value) return
   if (renamingId.value === file.id) return
   await pane.openInActive(file)
+  if (pane.isMobile) {
+    pane.isSidebarOpen = false
+  }
 }
 
 async function openFile(file) { await handleFileClick(file) }
@@ -855,6 +874,65 @@ async function doSyncAction(mode) {
   transition: width var(--transition), min-width var(--transition), opacity var(--transition);
   overflow: hidden;
   position: relative;
+}
+
+/* ─── Thin Bar (Desktop 닫힘) ─── */
+.sidebar.is-thin {
+  width: 50px;
+  min-width: 50px;
+}
+
+.sidebar.is-thin .novel-selector,
+.sidebar.is-thin .sidebar-files,
+.sidebar.is-thin .sidebar-nav,
+.sidebar.is-thin .chapter-header,
+.sidebar.is-thin .sidebar-footer,
+.sidebar.is-thin .error-banner,
+.sidebar.is-thin .sidebar-empty-novels {
+  display: none;
+}
+
+.header-thin {
+  justify-content: center;
+  padding: 16px 0;
+}
+
+.sidebar-toggle-btn {
+  font-size: 18px;
+  color: var(--text-secondary);
+}
+
+.sidebar-toggle-btn:hover {
+  color: var(--text-primary);
+}
+
+/* ─── Mobile Overlay (덮어쓰기) ─── */
+.sidebar.is-mobile {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100%;
+  z-index: 1000;
+  transform: translateX(-100%);
+  width: var(--sidebar-w);
+  border-right: none;
+  box-shadow: none;
+}
+
+.sidebar.is-mobile.is-open {
+  transform: translateX(0);
+  box-shadow: 4px 0 15px rgba(0, 0, 0, 0.5);
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 999;
+  backdrop-filter: blur(2px);
 }
 
 .sidebar.collapsed {

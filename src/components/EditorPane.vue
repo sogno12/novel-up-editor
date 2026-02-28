@@ -14,6 +14,12 @@
         {{ isActive ? '✏' : '○' }}
       </span>
 
+      <!-- 모바일 헤더 햄버거 버튼 -->
+      <button v-if="storePane.isMobile && !storePane.isSidebarOpen" class="btn-icon mobile-menu-btn"
+        @click="storePane.toggleSidebar()" title="메뉴 열기">
+        ☰
+      </button>
+
       <!-- 파일명 인라인 수정 -->
       <template v-if="editingTitle">
         <input ref="titleInputRef" v-model="titleDraft" class="title-input" @keyup.enter="commitTitle"
@@ -27,29 +33,96 @@
 
       <div class="pane-toolbar-spacer"></div>
 
-      <!-- 패널 개별 설정: 정렬 / 폰트 / 글자크기 -->
-      <button class="btn-icon align-btn" @click="cycleAlign" :title="`정렬: ${alignLabel}`" :disabled="isLocked">
-        {{ alignIcon }}
-      </button>
-      <select :value="pane.fontFamily" @change="pane.setFont($event.target.value)" class="select-font"
-        :disabled="isLocked">
-        <option value="outfit">아웃핏</option>
-        <option value="serif">명조</option>
-        <option value="sans">고딕</option>
-        <option value="nanum">나눔</option>
-      </select>
-      <div class="font-size-control">
-        <button class="btn-icon size-btn" @click="pane.setFontSize(pane.fontSize - 5)" :disabled="isLocked">A-</button>
-        <span class="size-val">{{ pane.fontSize }}%</span>
-        <button class="btn-icon size-btn" @click="pane.setFontSize(pane.fontSize + 5)" :disabled="isLocked">A+</button>
+      <!-- 패널 개별 설정: 텍스트 옵션 드롭다운 -->
+      <div class="text-options-wrapper" ref="textMenuWrapperRef">
+        <button class="btn-icon text-options-btn" @click="showTextMenu = !showTextMenu" title="텍스트 설정"
+          :disabled="isLocked">
+          Aa
+        </button>
+
+        <!-- 텍스트 설정 드롭다운 팝업 -->
+        <div v-if="showTextMenu" class="text-options-menu">
+          <!-- 글꼴 -->
+          <div class="menu-row">
+            <span class="menu-label">글꼴</span>
+            <select :value="pane.fontFamily" @change="pane.setFont($event.target.value)" class="select-font">
+              <option value="outfit">아웃핏</option>
+              <option value="serif">명조</option>
+              <option value="sans">고딕</option>
+              <option value="batang">바탕</option>
+              <option value="nanum">나눔</option>
+            </select>
+          </div>
+
+          <!-- 글자 크기 -->
+          <div class="menu-row">
+            <span class="menu-label">크기</span>
+            <div class="control-group">
+              <button class="btn-icon size-btn" @click="pane.setFontSize(Math.max(50, pane.fontSize - 5))"
+                title="작게">-</button>
+              <span class="size-val">{{ pane.fontSize }}%</span>
+              <button class="btn-icon size-btn" @click="pane.setFontSize(Math.min(200, pane.fontSize + 5))"
+                title="크게">+</button>
+            </div>
+          </div>
+
+          <!-- 줄 간격 -->
+          <div class="menu-row">
+            <span class="menu-label">줄 간격</span>
+            <div class="control-group">
+              <button class="btn-icon size-btn"
+                @click="pane.lineHeight = Math.max(1.0, (Number(pane.lineHeight) - 0.1)).toFixed(1)"
+                title="좁게">-</button>
+              <span class="size-val">{{ Number(pane.lineHeight).toFixed(1) }}x</span>
+              <button class="btn-icon size-btn"
+                @click="pane.lineHeight = Math.min(3.0, (Number(pane.lineHeight) + 0.1)).toFixed(1)"
+                title="넓게">+</button>
+            </div>
+          </div>
+
+          <!-- 문단 간격 (엔터 간격) -->
+          <div class="menu-row">
+            <span class="menu-label">문단 간격</span>
+            <div class="control-group">
+              <button class="btn-icon size-btn" @click="pane.paragraphSpacing = Math.max(0, pane.paragraphSpacing - 10)"
+                title="좁게">-</button>
+              <span class="size-val">{{ pane.paragraphSpacing }}%</span>
+              <button class="btn-icon size-btn"
+                @click="pane.paragraphSpacing = Math.min(300, pane.paragraphSpacing + 10)" title="넓게">+</button>
+            </div>
+          </div>
+
+          <!-- 페이지 좌우 여백 -->
+          <div class="menu-row">
+            <span class="menu-label">좌우 여백</span>
+            <div class="control-group">
+              <button class="btn-icon size-btn" @click="pane.editorPadding = Math.max(0, pane.editorPadding - 5)"
+                title="적게">-</button>
+              <span class="size-val">{{ pane.editorPadding }}px</span>
+              <button class="btn-icon size-btn" @click="pane.editorPadding = Math.min(100, pane.editorPadding + 5)"
+                title="많게">+</button>
+            </div>
+          </div>
+
+          <!-- 정렬 -->
+          <div class="menu-row">
+            <span class="menu-label">정렬</span>
+            <div class="control-group align-group">
+              <button class="btn-icon align-opt" :class="{ active: pane.editorAlign === 'left' }"
+                @click="pane.setEditorAlign('left')" title="좌측">🄻</button>
+              <button class="btn-icon align-opt" :class="{ active: pane.editorAlign === 'center' }"
+                @click="pane.setEditorAlign('center')" title="중앙">≡</button>
+              <button class="btn-icon align-opt" :class="{ active: pane.editorAlign === 'right' }"
+                @click="pane.setEditorAlign('right')" title="우측">🄹</button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <!-- 동기화 개별 푸시/풀 액션 팝업 호출 (Sidebar.vue의 모달 트리거를 위해 이벤트를 부모로 올릴 수도 있지만, drive.js를 직접 사용해도 무방) -->
-      <!-- 여기서는 가장 간단하게, 현재 파일이 구글과 다를 때 툴바에 클라우드 동기화 버튼을 노출 -->
       <button v-if="pane.currentFile && auth.isLoggedIn && pane.currentFile.syncStatus !== 'synced'"
         class="btn btn-secondary sync-pane-btn" @click="triggerSyncAction"
         :title="getSyncTitle(pane.currentFile.syncStatus)">
-        {{ getSyncIcon(pane.currentFile.syncStatus) }} 클라우드 동기화
+        {{ getSyncIcon(pane.currentFile.syncStatus) }}
       </button>
 
       <button class="btn btn-primary save-btn" @click="pane.saveFile()"
@@ -67,13 +140,22 @@
 
     <!-- 파일 없을 때 빈 상태 -->
     <div class="pane-empty" v-if="!pane.currentFile">
+      <button v-if="storePane.isMobile && !storePane.isSidebarOpen" class="btn-icon ghost-menu-btn"
+        @click="storePane.toggleSidebar()" title="메뉴 열기">
+        ☰
+      </button>
       <div class="empty-icon">📄</div>
       <p class="empty-hint">사이드바에서 파일을 선택하세요<br /><span class="badge-idle-hint">← 이 패널이 활성 상태일 때</span></p>
     </div>
 
     <!-- Editor Area -->
-    <div v-else class="pane-scroll" :style="{ '--pane-font': fontVar, '--pane-size-ratio': pane.fontSize }"
-      @keydown.ctrl.s.prevent="pane.saveFile()" @keydown.meta.s.prevent="pane.saveFile()">
+    <div v-else class="pane-scroll" :style="{
+      '--pane-font': fontVar,
+      '--pane-size-ratio': pane.fontSize,
+      '--pane-line-height': pane.lineHeight,
+      '--pane-padding-x': pane.editorPadding + 'px',
+      '--pane-p-margin': pane.paragraphSpacing
+    }" @keydown.ctrl.s.prevent="pane.saveFile()" @keydown.meta.s.prevent="pane.saveFile()">
       <div class="pane-inner" :class="`align-${pane.editorAlign}`">
         <editor-content :editor="tiptap" class="pane-content" />
       </div>
@@ -97,25 +179,30 @@
       <div class="status-item">
         <button class="mode-toggle-btn" :class="{ 'is-revise': currentSession.writingType === 'revision' }"
           @click="toggleWritingType" :title="currentSession.writingType === 'draft' ? '현재: 초고 작성 중' : '현재: 퇴고 중'">
-          {{ currentSession.writingType === 'draft' ? '✏️ 초고 모드' : '✂️ 퇴고 모드' }}
+          {{ currentSession.writingType === 'draft' ? '✏️' : '✂️' }} <span class="desktop-only"
+            style="margin-left:2px;">{{
+              currentSession.writingType === 'draft' ? '초고 모드' : '퇴고 모드' }}</span>
         </button>
       </div>
       <div class="status-divider">|</div>
 
       <!-- Character counts -->
       <div class="status-item">
-        공백 포함 <strong>{{ charCount.toLocaleString() }}</strong>자
+        <span class="desktop-only text-muted" style="margin-right:4px;">공백 포함</span><strong>{{
+          charCount.toLocaleString()
+        }}</strong>자
       </div>
       <div class="status-divider">|</div>
       <div class="status-item">
-        공백 제외 <strong>{{ charCountNoSpace.toLocaleString() }}</strong>자
+        <span class="desktop-only text-muted" style="margin-right:4px;">공백 제외</span><strong>{{
+          charCountNoSpace.toLocaleString() }}</strong>자
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import CharacterCount from '@tiptap/extension-character-count'
@@ -123,6 +210,7 @@ import { useAuthStore } from '../stores/auth'
 import { useDriveStore } from '../stores/drive'
 import { useLogStore } from '../stores/logStore'
 import { useAlertStore } from '../stores/alertStore'
+import { usePaneStore } from '../stores/pane'
 
 const props = defineProps({
   pane: { type: Object, required: true },
@@ -136,7 +224,20 @@ const auth = useAuthStore()
 const drive = useDriveStore()
 const logStore = useLogStore()
 const alertStore = useAlertStore()
+const storePane = usePaneStore()
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || props.pane.isLoadingFile)
+
+// 드롭다운 메뉴 밖 클릭 감지 핸들러
+const showTextMenu = ref(false)
+const textMenuWrapperRef = ref(null)
+
+function handleOutsideClick(e) {
+  if (showTextMenu.value && textMenuWrapperRef.value && !textMenuWrapperRef.value.contains(e.target)) {
+    showTextMenu.value = false
+  }
+}
+onMounted(() => document.addEventListener('mousedown', handleOutsideClick))
+onBeforeUnmount(() => document.removeEventListener('mousedown', handleOutsideClick))
 
 // ─── 파일명 인라인 수정 ───
 const editingTitle = ref(false)
@@ -187,16 +288,7 @@ function closeFile() {
   props.pane.content = ''
 }
 
-// ─── 정렬 순환 ───
-const ALIGNS = ['center', 'left', 'right']
-const ALIGN_ICONS = { center: '≡', left: '🄻', right: '🄹' }
-const ALIGN_LABELS = { center: '중앙', left: '좌측', right: '우측' }
-const alignIcon = computed(() => ALIGN_ICONS[props.pane.editorAlign] || '≡')
-const alignLabel = computed(() => ALIGN_LABELS[props.pane.editorAlign] || '중앙')
-function cycleAlign() {
-  const idx = ALIGNS.indexOf(props.pane.editorAlign)
-  props.pane.setEditorAlign(ALIGNS[(idx + 1) % ALIGNS.length])
-}
+// ─── 정렬 수정 삭제됨 (드롭다운으로 이동) ───
 
 // ─── 동기화 UI 연동 ───
 function getSyncIcon(status) {
@@ -230,7 +322,7 @@ async function triggerSyncAction() {
 }
 
 // ─── CSS 폰트 변수 ───
-const FONTS = { outfit: "'Outfit', 'Noto Sans KR', sans-serif", serif: "'Noto Serif KR', serif", sans: "'Noto Sans KR', sans-serif", nanum: "'Nanum Myeongjo', serif" }
+const FONTS = { outfit: "'Outfit', 'Noto Sans KR', sans-serif", serif: "'Noto Serif KR', serif", sans: "'Noto Sans KR', sans-serif", nanum: "'Nanum Myeongjo', serif", batang: "'Batang', 'KoPub Batang', 'Noto Serif KR', serif" }
 const fontVar = computed(() => FONTS[props.pane.fontFamily] || FONTS.serif)
 
 // ─── Tiptap ───
@@ -474,6 +566,18 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   flex-shrink: 0;
 }
 
+.mobile-menu-btn {
+  font-size: 18px;
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+
+@media (max-width: 768px) {
+  .desktop-only {
+    display: none !important;
+  }
+}
+
 .pane-title {
   font-size: 13px;
   font-weight: 500;
@@ -528,48 +632,112 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   flex: 1;
 }
 
-.align-btn {
-  font-size: 15px;
-  width: 26px;
-  height: 26px;
+/* 텍스트 옵션 드롭다운 메뉴 */
+.text-options-wrapper {
+  position: relative;
+}
+
+.text-options-btn {
+  font-size: 14px;
+  font-weight: 600;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
+  border: 1px solid transparent;
+}
+
+.text-options-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-soft);
+}
+
+.text-options-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  padding: 12px;
+  width: 220px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: slideUp 0.15s ease-out;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.menu-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  padding: 2px;
+}
+
+.align-group {
+  gap: 2px;
+}
+
+.align-opt {
+  font-size: 14px;
+  width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+}
+
+.align-opt.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 .select-font {
-  padding: 3px 6px;
-  font-size: 11px;
+  padding: 4px 8px;
+  font-size: 12px;
   border: 1px solid var(--border-soft);
-  background: var(--bg-hover);
+  background: var(--bg-base);
   color: var(--text-primary);
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
   outline: none;
-}
-
-.select-font:disabled,
-.size-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.font-size-control {
-  display: flex;
-  align-items: center;
-  gap: 3px;
+  width: 100px;
 }
 
 .size-btn {
-  font-size: 10px;
+  font-size: 12px;
   width: 22px;
   height: 22px;
-  border: 1px solid var(--border-soft);
+  border-radius: 3px;
+}
+
+.size-btn:hover {
+  background: var(--bg-surface);
 }
 
 .size-val {
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   min-width: 32px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .save-btn {
@@ -638,6 +806,25 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   opacity: 0.4;
 }
 
+.ghost-menu-btn {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  font-size: 24px;
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  padding: 6px 10px;
+  z-index: 50;
+  backdrop-filter: blur(4px);
+}
+
+.ghost-menu-btn:hover {
+  background: var(--bg-surface);
+  border-color: var(--accent);
+}
+
 .empty-hint {
   font-size: 13px;
   text-align: center;
@@ -657,12 +844,16 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   display: flex;
   --pane-font: 'Noto Serif KR', serif;
   --pane-size-ratio: 100;
+  --pane-line-height: 2.0;
+  --pane-padding-x: 20px;
+  --pane-p-margin: 100;
 }
 
 .pane-inner {
   width: 100%;
   max-width: var(--editor-max-width, 720px);
-  padding: 0 20px 80px;
+  padding: 0 var(--pane-padding-x) 80px;
+  transition: padding var(--transition);
 }
 
 .pane-inner.align-center {
@@ -683,21 +874,23 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 .pane-content :deep(.ProseMirror) {
   font-family: var(--pane-font);
   font-size: calc(17px * var(--pane-size-ratio) / 100);
-  line-height: 2;
+  line-height: var(--pane-line-height);
   outline: none;
+  transition: font-size var(--transition), line-height var(--transition);
 }
 
 .pane-content :deep(.ProseMirror p) {
-  margin: 0.6em 0;
+  margin: calc(1em * var(--pane-line-height) * var(--pane-p-margin) / 100) 0;
+  transition: margin var(--transition);
 }
 
-/* 하단 상태바 */
+/* 제목 등 다른 블록에도 적용을 원한다면 추가 가능 (지금은 단락 p태그 위주) */
 .status-bar {
   display: flex;
   align-items: center;
   gap: 12px;
   height: var(--statusbar-h);
-  padding: 0 16px;
+  padding: 0 12px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
   font-size: 12px;

@@ -76,6 +76,9 @@ export const useSettingsStore = defineStore('settings', () => {
     const theme = ref(saved.theme || 'dark')
     const fontFamily = ref(saved.fontFamily || 'serif')
     const fontSize = ref(saved.fontSize || 100)
+    const lineHeight = ref(saved.lineHeight || 2.0)
+    const paragraphSpacing = ref(saved.paragraphSpacing || 100)
+    const editorPadding = ref(saved.editorPadding !== undefined ? saved.editorPadding : 20)
     const editorWidth = ref(saved.editorWidth || '720px')
     const editorAlign = ref(saved.editorAlign || 'center')
     // 커스텀 색상 (theme === 'custom' 일 때 사용)
@@ -126,6 +129,21 @@ export const useSettingsStore = defineStore('settings', () => {
 
     function applyEditorAlign(a) {
         document.documentElement.style.setProperty('--editor-align', a)
+    }
+
+    function setLineHeight(h) {
+        lineHeight.value = h
+        save()
+    }
+
+    function setParagraphSpacing(p) {
+        paragraphSpacing.value = p
+        save()
+    }
+
+    function setEditorPadding(p) {
+        editorPadding.value = p
+        save()
     }
 
     function setTheme(t) {
@@ -179,6 +197,9 @@ export const useSettingsStore = defineStore('settings', () => {
             theme: theme.value,
             fontFamily: fontFamily.value,
             fontSize: fontSize.value,
+            lineHeight: lineHeight.value,
+            paragraphSpacing: paragraphSpacing.value,
+            editorPadding: editorPadding.value,
             editorWidth: editorWidth.value,
             editorAlign: editorAlign.value,
             customColors: customColors.value,
@@ -188,8 +209,8 @@ export const useSettingsStore = defineStore('settings', () => {
     }
 
     return {
-        theme, fontFamily, fontSize, customColors, editorWidth, editorAlign, autosaveEnabled, autosaveMinutes,
-        applyAll, setTheme, setFont, setFontSize, setCustomColor, setEditorWidth, setEditorAlign, setAutosaveEnabled, setAutosaveMinutes,
+        theme, fontFamily, fontSize, lineHeight, paragraphSpacing, editorPadding, customColors, editorWidth, editorAlign, autosaveEnabled, autosaveMinutes,
+        applyAll, setTheme, setFont, setFontSize, setLineHeight, setParagraphSpacing, setEditorPadding, setCustomColor, setEditorWidth, setEditorAlign, setAutosaveEnabled, setAutosaveMinutes,
         THEMES: Object.keys(THEMES),
         FONTS: Object.keys(FONTS),
     }

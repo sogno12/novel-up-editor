@@ -46,6 +46,43 @@
           </div>
         </div>
 
+        <!-- 줄 간격 -->
+        <div class="setting-item">
+          <span class="setting-name">줄 간격</span>
+          <div class="font-size-row" style="justify-content: flex-end;">
+            <button class="btn-icon size-btn"
+              @click="settings.setLineHeight(Math.max(1.0, (Number(settings.lineHeight) - 0.1)).toFixed(1))">-</button>
+            <span class="size-badge" style="width: 44px; text-align: center;">{{ Number(settings.lineHeight).toFixed(1)
+              }}x</span>
+            <button class="btn-icon size-btn"
+              @click="settings.setLineHeight(Math.min(3.0, (Number(settings.lineHeight) + 0.1)).toFixed(1))">+</button>
+          </div>
+        </div>
+
+        <!-- 문단 간격 -->
+        <div class="setting-item">
+          <span class="setting-name">문단 간격</span>
+          <div class="font-size-row" style="justify-content: flex-end;">
+            <button class="btn-icon size-btn"
+              @click="settings.setParagraphSpacing(Math.max(0, settings.paragraphSpacing - 10))">-</button>
+            <span class="size-badge" style="width: 44px; text-align: center;">{{ settings.paragraphSpacing }}%</span>
+            <button class="btn-icon size-btn"
+              @click="settings.setParagraphSpacing(Math.min(300, settings.paragraphSpacing + 10))">+</button>
+          </div>
+        </div>
+
+        <!-- 좌우 여백 -->
+        <div class="setting-item">
+          <span class="setting-name">좌우 여백</span>
+          <div class="font-size-row" style="justify-content: flex-end;">
+            <button class="btn-icon size-btn"
+              @click="settings.setEditorPadding(Math.max(0, settings.editorPadding - 5))">-</button>
+            <span class="size-badge" style="width: 44px; text-align: center;">{{ settings.editorPadding }}px</span>
+            <button class="btn-icon size-btn"
+              @click="settings.setEditorPadding(Math.min(150, settings.editorPadding + 5))">+</button>
+          </div>
+        </div>
+
         <!-- 에디터 너비 -->
         <div class="setting-item">
           <span class="setting-name">에디터 너비</span>

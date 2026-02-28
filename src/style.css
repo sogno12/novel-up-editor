@@ -188,6 +188,8 @@ body {
   width: min(480px, 92vw);
   box-shadow: var(--shadow);
   animation: slideUp 0.25s ease;
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
 .modal-header {

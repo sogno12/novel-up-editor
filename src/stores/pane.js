@@ -5,6 +5,9 @@ import { useSettingsStore } from './settings'
 import { useAlertStore } from './alertStore'
 
 export const usePaneStore = defineStore('pane', () => {
+    const isMobile = ref(window.innerWidth <= 768)
+    const isSidebarOpen = ref(!isMobile.value)
+
     function makeDefaults() {
         const settings = useSettingsStore()
         return {
@@ -12,6 +15,9 @@ export const usePaneStore = defineStore('pane', () => {
             fontSize: settings.fontSize,
             editorAlign: settings.editorAlign,
             editorWidth: settings.editorWidth,
+            lineHeight: settings.lineHeight,
+            editorPadding: settings.editorPadding,
+            paragraphSpacing: settings.paragraphSpacing
         }
     }
 
@@ -38,7 +44,9 @@ export const usePaneStore = defineStore('pane', () => {
             const defaults = makeDefaults()
             rightPane.fontFamily = defaults.fontFamily
             rightPane.fontSize = defaults.fontSize
-            rightPane.editorAlign = defaults.editorAlign
+            rightPane.lineHeight = defaults.lineHeight
+            rightPane.editorPadding = defaults.editorPadding
+            rightPane.paragraphSpacing = defaults.paragraphSpacing
             activePane.value = 'right'
         } else {
             activePane.value = 'left'
@@ -56,17 +64,34 @@ export const usePaneStore = defineStore('pane', () => {
             rightPane.fontFamily = defaults.fontFamily
             rightPane.fontSize = defaults.fontSize
             rightPane.editorAlign = defaults.editorAlign
+            rightPane.lineHeight = defaults.lineHeight
+            rightPane.editorPadding = defaults.editorPadding
+            rightPane.paragraphSpacing = defaults.paragraphSpacing
             await rightPane.openFile(file)
         } else {
             leftPane.fontFamily = defaults.fontFamily
             leftPane.fontSize = defaults.fontSize
             leftPane.editorAlign = defaults.editorAlign
+            leftPane.lineHeight = defaults.lineHeight
+            leftPane.editorPadding = defaults.editorPadding
+            leftPane.paragraphSpacing = defaults.paragraphSpacing
             await leftPane.openFile(file)
         }
     }
 
     // 모바일 리사이즈 감지 로직
     function handleResize() {
+        const currentlyMobile = window.innerWidth <= 768
+        if (currentlyMobile !== isMobile.value) {
+            isMobile.value = currentlyMobile
+            // 창 크기가 변경되어 모바일/데스크탑 모드가 바뀔 때 사이드바 기본 상태 재설정
+            if (currentlyMobile) {
+                isSidebarOpen.value = false
+            } else {
+                isSidebarOpen.value = true
+            }
+        }
+
         if (window.innerWidth <= 768 && splitEnabled.value) {
             // 우측 패널이 열려있는데 모바일 사이즈로 줄어든 경우
             const wasDirty = rightPane.isDirty && rightPane.currentFile
@@ -82,9 +107,13 @@ export const usePaneStore = defineStore('pane', () => {
     // Pinia store 초기화 시점에 이벤트 리스너 등록
     window.addEventListener('resize', handleResize)
 
+    function toggleSidebar() {
+        isSidebarOpen.value = !isSidebarOpen.value
+    }
+
     return {
         leftPane, rightPane,
-        splitEnabled, activePane,
-        setActivePane, toggleSplit, openInActive,
+        splitEnabled, activePane, isMobile, isSidebarOpen,
+        setActivePane, toggleSplit, openInActive, toggleSidebar
     }
 })
