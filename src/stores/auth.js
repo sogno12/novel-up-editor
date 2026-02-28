@@ -223,9 +223,51 @@ export const useAuthStore = defineStore('auth', () => {
         }
     }
 
+    // 🚨 계정 전환/로그아웃 전 지연 동기화(Flush) 강제 실행 및 방어
+    async function checkSyncQueueBeforeLogout() {
+        const syncQueue = useSyncQueueStore()
+
+        // 큐에 대기 중인 항목이 없다면 안전함
+        if (syncQueue.queue.length === 0) return true
+
+        console.warn(`[Auth] 로그아웃/전환 시도 중... 대기 중인 큐가 ${syncQueue.queue.length}개 있습니다. 강제 동기화를 시도합니다.`)
+
+        // 타임아웃 10초 설정
+        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 10000))
+
+        try {
+            syncQueue.processQueue() // 업로드 트리거
+
+            // 큐가 완전히 비워질 때까지 Polling으로 대기 (최대 10초)
+            const waitForQueue = new Promise((resolve) => {
+                const interval = setInterval(() => {
+                    if (syncQueue.queue.length === 0 && !syncQueue.isSyncing) {
+                        clearInterval(interval)
+                        resolve(true)
+                    }
+                }, 500)
+            })
+
+            await Promise.race([waitForQueue, timeout])
+            return true // 성공적으로 모두 올라감
+
+        } catch (e) {
+            console.error('[Auth] 강제 동기화 실패 또는 시간 초과:', e)
+            return false // 실패 (오프라인이거나 구글 서버 응답 없음)
+        }
+    }
+
     // === 계정 전환 (Switch Profile) ===
     // 오프라인 데이터를 남기고 앱 잠금 화면으로 돌아가는 것
     async function switchProfile() {
+
+        // 🚨 생명주기 방어: 큐 Flush
+        const isSynced = await checkSyncQueueBeforeLogout()
+        if (!isSynced) {
+            const force = confirm('현재 오프라인이거나 서버 지연으로 인해 클라우드에 100% 저장되지 않은 설정/메모가 남아있습니다.\n\n이 기기(로컬)에는 안전하게 저장되어 있지만, 다른 기기에서는 볼 수 없습니다.\n그래도 계정을 전환하시겠습니까?')
+            if (!force) return
+        }
+
         const localStore = useLocalStore()
         const driveStore = useDriveStore()
         const logStore = useLogStore()
@@ -250,9 +292,17 @@ export const useAuthStore = defineStore('auth', () => {
     // === 완전 로그아웃 (Device Logout) ===
     // 기기에서 해당 프로필의 데이터를 영원히 날려버리는 것
     async function logout() {
-        if (!confirm('경고: 이 기기에서 선택한 프로필의 모든 오프라인 마크다운 소설 내용이 영구 삭제됩니다.\n\n정말 완전히 로그아웃(데이터 삭제) 하시겠습니까?')) {
-            return
+        // 🚨 생명주기 방어: 큐 Flush
+        const isSynced = await checkSyncQueueBeforeLogout()
+        if (!isSynced) {
+            const force = confirm('🚨 [데이터 유실 경고]\n\n현재 오프라인 상태이거나 통신 지연으로 인해 클라우드에 동기화되지 않은 퀵 메모나 설정 데이터가 아직 남아있습니다.\n\n여기서 로그아웃을 강행하면 동기화되지 않은 해당 데이터는 복구 불가능하게 "영구 삭제"됩니다.\n\n정말 데이터 유실을 감수하고 완전히 로그아웃 하시겠습니까?')
+            if (!force) return
+        } else {
+            if (!confirm('경고: 이 기기에서 선택한 프로필의 모든 오프라인 마크다운 소설 내용이 영구 삭제됩니다.\n\n정말 완전히 로그아웃(데이터 삭제) 하시겠습니까?')) {
+                return
+            }
         }
+
         isLoading.value = true
 
         // 구글 세션 파기
