@@ -6,7 +6,7 @@ import { useLocalStore } from './local'
 // 백그라운드 구글 드라이브 업로드용 큐 (Concurrency Control & ID Swapping)
 export const useSyncQueueStore = defineStore('syncQueue', () => {
     const isSyncing = ref(false)
-    const queue = ref([]) // 로컬 DB의 pending_upload 파일들의 ID 목록
+    const queue = ref([]) // 로컬 DB의 local_unsynced 파일들의 ID 목록
     const concurrencyLimit = 3
     let activeUploads = 0
 
@@ -15,7 +15,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
         const localStore = useLocalStore()
         const allFiles = await localStore.getAllFilesLocal()
         queue.value = allFiles
-            .filter(f => f.syncStatus === 'pending_upload' || f.syncStatus === 'local_unsynced')
+            .filter(f => f.syncStatus === 'local_unsynced')
             .map(f => f.id)
 
         console.log(`[SyncQueue] Hydrated ${queue.value.length} pending files.`)

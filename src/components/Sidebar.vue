@@ -8,118 +8,187 @@
     'is-open': pane.isSidebarOpen,
     'is-thin': !pane.isMobile && !pane.isSidebarOpen
   }">
-    <!-- Header -->
-    <div class="sidebar-header" :class="{ 'header-thin': !pane.isMobile && !pane.isSidebarOpen }">
-      <!-- Thin Bar 모드일 때만 보이는 토글 버튼 -->
-      <button v-if="!pane.isMobile && !pane.isSidebarOpen" class="btn-icon sidebar-toggle-btn"
-        @click="pane.toggleSidebar()" title="사이드바 열기">☰</button>
-
-      <div v-else class="sidebar-title">
-        <span class="sidebar-icon">📚</span>
-        <span class="sidebar-name">Novel Up</span>
-        <button class="btn-icon" @click="handleImportClick(false)" title="파일 단위로 통째로 가져오기"
-          :disabled="drive.isLoadingFiles">📄</button>
-        <button class="btn-icon" @click="handleImportClick(true)" title="폴더 통째로 가져오기" :disabled="drive.isLoadingFiles"
-          style="margin-right: 4px;">📁</button>
-      </div>
-      <div v-if="pane.isMobile || pane.isSidebarOpen" style="display:flex;gap:2px;align-items:center;">
-        <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
+    <!-- ============================================== -->
+    <!-- 1. 얇은 사이드바 (Thin Bar / Activity Bar 모드) -->
+    <!-- ============================================== -->
+    <template v-if="!pane.isMobile && !pane.isSidebarOpen">
+      <div class="sidebar-thin-container">
+        <!-- 상단 (헤더/토글) -->
+        <div class="thin-top">
+          <button class="btn-icon thin-action-btn" @click="pane.toggleSidebar()" title="사이드바 열기">☰</button>
+        </div>
+        <button class="thin-action-btn btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
           title="드라이브로부터 받기">
           <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
         </button>
-        <button class="btn-icon" @click="pane.toggleSidebar()" title="사이드바 닫기"
-          style="font-size: 14px; margin-left: 4px;">
-          {{ pane.isMobile ? '✕' : '❮' }}
-        </button>
+
+        <!-- 중앙 (탭 네비게이션) -->
+        <div class="thin-middle" v-if="drive.currentNovel">
+          <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'chapters' }"
+            @click="openWideWithTab('chapters')" title="목차">📖</button>
+          <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'settings' }"
+            @click="openWideWithTab('settings')" title="설정집">📚</button>
+          <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'search' }"
+            @click="openWideWithTab('search')" title="검색">🔍</button>
+        </div>
+
+        <!-- 하단 (유저) -->
+        <div class="thin-bottom">
+          <!-- 얇은 사이드바 전용 동기화 대기 알림 -->
+          <template v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
+            <button v-if="localUnsyncedFiles.length > 0" class="thin-action-btn" title="모든 로컬 변경사항 업로드"
+              @click="confirmSyncAll" style="color: var(--primary); font-size: 11px; flex-direction: column; gap: 2px;">
+              <span style="font-size: 14px;">⬆️</span>
+              <span style="font-weight: bold;">{{ localUnsyncedFiles.length }}</span>
+            </button>
+            <button v-if="remoteNewerFiles.length > 0" class="thin-action-btn" title="모든 클라우드 새 내용 다운로드"
+              @click="confirmPullAll" style="color: var(--accent); font-size: 11px; flex-direction: column; gap: 2px;">
+              <span style="font-size: 14px;">⬇️</span>
+              <span style="font-weight: bold;">{{ remoteNewerFiles.length }}</span>
+            </button>
+            <div style="width: 24px; height: 1px; background: var(--border-soft); margin: 4px 0;"></div>
+          </template>
+
+          <template v-if="auth.userProfile">
+            <button class="thin-avatar-btn" @click="showUserMenu = !showUserMenu" ref="userMenuRefThin">
+              <img :src="auth.userProfile.picture" :alt="auth.userProfile.name" class="thin-avatar" />
+              <div v-if="syncQueue.isSyncing || getSyncStatusCount() > 0" class="thin-sync-indicator"
+                title="동기화 진행 중 / 대기 중"></div>
+            </button>
+            <div class="user-menu-popup user-menu-popup-thin" v-if="showUserMenu">
+              <button class="user-menu-item" @click="emit('open-logs'); showUserMenu = false"><span>📊</span>
+                통계/이력</button>
+              <button class="user-menu-item" @click="emit('open-settings'); showUserMenu = false"><span>⚙</span>
+                설정</button>
+              <div class="user-menu-divider"></div>
+              <button class="user-menu-item" @click="auth.switchProfile(); showUserMenu = false"><span>🔄</span> 잠금 및 계정
+                전환</button>
+              <button class="user-menu-item danger" @click="handleLogout"><span>⏻</span> 로그아웃</button>
+            </div>
+          </template>
+          <template v-else>
+            <button class="thin-action-btn offline-thin" @click="auth.login()" title="오프라인 모드 (클릭하여 로그인)">🚫</button>
+          </template>
+        </div>
       </div>
-    </div>
-
-    <!-- 에러 배너 -->
-    <div class="error-banner" v-if="drive.error">
-      ⚠ {{ drive.error }}
-      <button class="btn-icon" style="font-size:11px;padding:3px" @click="drive.error = null">✕</button>
-    </div>
-
-    <!-- 소설 선택 -->
-    <NovelSelector @new-novel="showNewNovelModal = true" @delete-novel="confirmDeleteNovel" ref="novelSelectorRef" />
-
-    <!-- 🔄 동기화 배너 -->
-    <div class="sync-banner"
-      v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
-      <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
-        title="모든 로컬 변경사항을 구글 드라이브에 업로드합니다">
-        ☁️⬆️ {{ localUnsyncedFiles.length }}개 업로드 대기
-      </button>
-      <button v-if="remoteNewerFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmPullAll"
-        title="모든 구글 드라이브의 새 내용을 다운로드합니다" style="background-color: var(--accent-glow); border-color: transparent;">
-        ☁️⬇️ {{ remoteNewerFiles.length }}개 다운로드 대기
-      </button>
-    </div>
-
-    <!-- 🌟 탭 네비게이션 -->
-    <div class="sidebar-tabs" v-if="drive.currentNovel">
-      <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'chapters' }"
-        @click="currentSidebarTab = 'chapters'">📖 목차</button>
-      <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'settings' }"
-        @click="currentSidebarTab = 'settings'">📚 설정집</button>
-      <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'search' }"
-        @click="currentSidebarTab = 'search'">🔍 검색</button>
-    </div>
-
-    <!-- TAB: 목차 -->
-    <ChapterTab v-if="drive.currentNovel && currentSidebarTab === 'chapters'" :is-deleting-id="isDeletingId"
-      :current-idx="currentIdx" :active-file="activeFile" @delete-file="confirmDelete" @sync-action="handleSyncAction"
-      @prev="prevEpisode" @next="nextEpisode" />
-
-    <!-- TAB: 설정집 -->
-    <SettingsTab v-else-if="drive.currentNovel && currentSidebarTab === 'settings'" :is-deleting-id="isDeletingId"
-      :active-file="activeFile" @delete-file="confirmDelete" @sync-action="handleSyncAction" />
-
-    <!-- TAB: 검색 -->
-    <template v-else-if="drive.currentNovel && currentSidebarTab === 'search'">
-      <SearchPanel />
     </template>
 
+    <!-- ============================================== -->
+    <!-- 2. 넓은 사이드바 (기본 모드)                      -->
+    <!-- ============================================== -->
+    <template v-else>
+      <div class="sidebar-wide-container">
+        <!-- Header -->
+        <div class="sidebar-header">
+          <div class="sidebar-title">
+            <span class="sidebar-icon">📚</span>
+            <span class="sidebar-name">Novel Up</span>
+            <button class="btn-icon" @click="handleImportClick(false)" title="파일 단위로 통째로 가져오기"
+              :disabled="drive.isLoadingFiles">📄</button>
+            <button class="btn-icon" @click="handleImportClick(true)" title="폴더 통째로 가져오기"
+              :disabled="drive.isLoadingFiles" style="margin-right: 4px;">📁</button>
+          </div>
+          <div v-if="pane.isMobile || pane.isSidebarOpen" style="display:flex;gap:2px;align-items:center;">
+            <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
+              title="드라이브로부터 받기">
+              <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
+            </button>
+            <button class="btn-icon" @click="pane.toggleSidebar()" title="사이드바 닫기"
+              style="font-size: 14px; margin-left: 4px;">
+              {{ pane.isMobile ? '✕' : '❮' }}
+            </button>
+          </div>
+        </div>
 
-    <!-- 하단 유저 바 (온라인 / 오프라인 상태 분리) -->
-    <div class="sidebar-footer">
-      <template v-if="auth.userProfile">
-        <!-- 유저 메뉴 팝업 -->
-        <div class="user-menu-popup" v-if="showUserMenu">
-          <button class="user-menu-item" @click="emit('open-logs'); showUserMenu = false">
-            <span>📊</span> 통계/이력
+        <!-- 에러 배너 -->
+        <div class="error-banner" v-if="drive.error">
+          ⚠ {{ drive.error }}
+          <button class="btn-icon" style="font-size:11px;padding:3px" @click="drive.error = null">✕</button>
+        </div>
+
+        <!-- 소설 선택 -->
+        <NovelSelector @new-novel="showNewNovelModal = true" @delete-novel="confirmDeleteNovel"
+          ref="novelSelectorRef" />
+
+        <!-- 🔄 동기화 배너 -->
+        <div class="sync-banner"
+          v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
+          <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
+            title="모든 로컬 변경사항을 구글 드라이브에 업로드합니다">
+            ☁️⬆️ {{ localUnsyncedFiles.length }}개 업로드 대기
           </button>
-          <button class="user-menu-item" @click="emit('open-settings'); showUserMenu = false">
-            <span>⚙</span> 설정
-          </button>
-          <div class="user-menu-divider"></div>
-          <button class="user-menu-item" @click="auth.switchProfile(); showUserMenu = false">
-            <span>🔄</span> 잠금 및 계정 전환
-          </button>
-          <button class="user-menu-item danger" @click="handleLogout">
-            <span>⏻</span> 로그아웃
+          <button v-if="remoteNewerFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmPullAll"
+            title="모든 구글 드라이브의 새 내용을 다운로드합니다" style="background-color: var(--accent-glow); border-color: transparent;">
+            ☁️⬇️ {{ remoteNewerFiles.length }}개 다운로드 대기
           </button>
         </div>
-        <div class="user-bottom" @click="showUserMenu = !showUserMenu" ref="userMenuRef">
-          <img :src="auth.userProfile.picture" :alt="auth.userProfile.name" class="user-avatar" />
-          <div class="user-info">
-            <span class="user-name-bottom">{{ auth.userProfile.name }}</span>
-            <span class="user-email">{{ auth.userProfile.email }}</span>
-          </div>
-          <span class="user-chevron">⋯</span>
+
+        <!-- 🌟 탭 네비게이션 -->
+        <div class="sidebar-tabs" v-if="drive.currentNovel">
+          <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'chapters' }"
+            @click="currentSidebarTab = 'chapters'">📖 목차</button>
+          <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'settings' }"
+            @click="currentSidebarTab = 'settings'">📚 설정집</button>
+          <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'search' }"
+            @click="currentSidebarTab = 'search'">🔍 검색</button>
         </div>
-      </template>
-      <template v-else>
-        <!-- 오프라인 모드 상태바 -->
-        <div class="user-bottom offline-bottom" @click="auth.login()">
-          <div class="offline-icon">🚫</div>
-          <div class="user-info">
-            <span class="user-name-bottom" style="color:var(--text-muted)">오프라인 모드</span>
-            <span class="user-email" style="color:var(--accent-soft)">동기화 켜기 (재연동)</span>
-          </div>
+
+        <!-- TAB: 목차 -->
+        <ChapterTab v-if="drive.currentNovel && currentSidebarTab === 'chapters'" :is-deleting-id="isDeletingId"
+          :current-idx="currentIdx" :active-file="activeFile" @delete-file="confirmDelete"
+          @sync-action="handleSyncAction" @prev="prevEpisode" @next="nextEpisode" />
+
+        <!-- TAB: 설정집 -->
+        <SettingsTab v-else-if="drive.currentNovel && currentSidebarTab === 'settings'" :is-deleting-id="isDeletingId"
+          :active-file="activeFile" @delete-file="confirmDelete" @sync-action="handleSyncAction" />
+
+        <!-- TAB: 검색 -->
+        <template v-else-if="drive.currentNovel && currentSidebarTab === 'search'">
+          <SearchPanel />
+        </template>
+
+
+        <!-- 하단 유저 바 (온라인 / 오프라인 상태 분리) -->
+        <div class="sidebar-footer">
+          <template v-if="auth.userProfile">
+            <!-- 유저 메뉴 팝업 -->
+            <div class="user-menu-popup" v-if="showUserMenu">
+              <button class="user-menu-item" @click="emit('open-logs'); showUserMenu = false">
+                <span>📊</span> 통계/이력
+              </button>
+              <button class="user-menu-item" @click="emit('open-settings'); showUserMenu = false">
+                <span>⚙</span> 설정
+              </button>
+              <div class="user-menu-divider"></div>
+              <button class="user-menu-item" @click="auth.switchProfile(); showUserMenu = false">
+                <span>🔄</span> 잠금 및 계정 전환
+              </button>
+              <button class="user-menu-item danger" @click="handleLogout">
+                <span>⏻</span> 로그아웃
+              </button>
+            </div>
+            <div class="user-bottom" @click="showUserMenu = !showUserMenu" ref="userMenuRef">
+              <img :src="auth.userProfile.picture" :alt="auth.userProfile.name" class="user-avatar" />
+              <div class="user-info">
+                <span class="user-name-bottom">{{ auth.userProfile.name }}</span>
+                <span class="user-email">{{ auth.userProfile.email }}</span>
+              </div>
+              <span class="user-chevron">⋯</span>
+            </div>
+          </template>
+          <template v-else>
+            <!-- 오프라인 모드 상태바 -->
+            <div class="user-bottom offline-bottom" @click="auth.login()">
+              <div class="offline-icon">🚫</div>
+              <div class="user-info">
+                <span class="user-name-bottom" style="color:var(--text-muted)">오프라인 모드</span>
+                <span class="user-email" style="color:var(--accent-soft)">동기화 켜기 (재연동)</span>
+              </div>
+            </div>
+          </template>
         </div>
-      </template>
-    </div>
+      </div>
+    </template>
   </aside>
 
   <!-- 새 소설 모달 -->
@@ -215,6 +284,7 @@ import { useAlertStore } from '../stores/alertStore'
 import { useConfirmStore } from '../stores/confirmStore'
 import { useDriveStore } from '../stores/drive'
 import { usePaneStore } from '../stores/pane'
+import { useSyncQueueStore } from '../stores/syncQueue'
 import { openLocalImportDialog } from '../utils/fileImport'
 import SearchPanel from './SearchPanel.vue'
 import NovelSelector from './sidebar/NovelSelector.vue'
@@ -227,8 +297,19 @@ const drive = useDriveStore()
 const pane = usePaneStore()
 const alertStore = useAlertStore()
 const confirmStore = useConfirmStore()
+const syncQueue = useSyncQueueStore()
 
 const currentSidebarTab = ref('chapters') // 'chapters' | 'settings' | 'search'
+
+// 얇은 사이드바 헬퍼
+function openWideWithTab(tab) {
+  if (tab) currentSidebarTab.value = tab
+  pane.toggleSidebar()
+}
+
+function getSyncStatusCount() {
+  return localUnsyncedFiles.value.length + remoteNewerFiles.value.length
+}
 
 // 로딩 중이면 조작 잠금
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
@@ -702,27 +783,8 @@ async function selectNovel(novel) {
 .sidebar.is-thin {
   width: 50px;
   min-width: 50px;
-}
-
-.sidebar.is-thin .sidebar-footer,
-.sidebar.is-thin .error-banner,
-.sidebar.is-thin .sync-banner,
-.sidebar.is-thin .sidebar-tabs {
-  display: none;
-}
-
-.header-thin {
-  justify-content: center;
-  padding: 16px 0;
-}
-
-.sidebar-toggle-btn {
-  font-size: 18px;
-  color: var(--text-secondary);
-}
-
-.sidebar-toggle-btn:hover {
-  color: var(--text-primary);
+  overflow: visible;
+  /* 팝업 메뉴가 사이드바 바깥으로 뻗어나갈 수 있도록 허용 */
 }
 
 /* ─── Mobile Overlay (덮어쓰기) ─── */
@@ -943,6 +1005,14 @@ async function selectNovel(novel) {
   overflow: hidden;
 }
 
+.user-menu-popup-thin {
+  bottom: 0px;
+  left: 58px;
+  right: auto;
+  width: 180px;
+  transform-origin: bottom left;
+}
+
 .user-menu-item {
   display: flex;
   align-items: center;
@@ -1049,5 +1119,108 @@ async function selectNovel(novel) {
 
 .quick-memo-input:focus {
   border-color: var(--accent);
+}
+
+/* ─── Thin Sidebar (Phase 3) ─── */
+.sidebar-thin-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  align-items: center;
+  padding: 10px 0;
+  box-sizing: border-box;
+}
+
+.thin-top,
+.thin-middle,
+.thin-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.thin-middle {
+  flex: 1;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.thin-bottom {
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.thin-action-btn,
+.thin-tab-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border: none;
+  font-size: 16px;
+  transition: all 0.2s ease;
+}
+
+.thin-action-btn:hover,
+.thin-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.thin-tab-btn.active {
+  color: var(--accent);
+  background: var(--accent-glow);
+}
+
+.thin-avatar-btn {
+  position: relative;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thin-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid transparent;
+  transition: border-color 0.2s;
+}
+
+.thin-avatar-btn:hover .thin-avatar {
+  border-color: var(--accent);
+}
+
+.thin-sync-indicator {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  background: #fbc02d;
+  border: 2px solid var(--bg-surface);
+  border-radius: 50%;
+}
+
+.sidebar-wide-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
 }
 </style>

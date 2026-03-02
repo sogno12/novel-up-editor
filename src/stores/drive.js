@@ -968,7 +968,7 @@ export const useDriveStore = defineStore('drive', () => {
                 name: finalName,
                 content: impFile.content,
                 localModified: Date.now(),
-                syncStatus: 'pending_upload' // 🌟 큐의 트리거 키워드
+                syncStatus: 'local_unsynced' // 큐의 트리거 키워드
             }
 
             // IndexedDB에 암호화하여 즉각 저장됨
