@@ -42,7 +42,6 @@
 import { ref, watch, onMounted } from 'vue'
 import { useAuthStore } from './stores/auth'
 import { useDriveStore } from './stores/drive'
-import { useEditorStore } from './stores/editor'
 import { useSettingsStore } from './stores/settings'
 import { usePaneStore } from './stores/pane'
 import { useLogStore } from './stores/logStore'
@@ -65,7 +64,6 @@ import { useAutoLock } from './composables/useAutoLock'
 
 const auth = useAuthStore()
 const drive = useDriveStore()
-const editor = useEditorStore()
 const settings = useSettingsStore()
 const pane = usePaneStore()
 const logStore = useLogStore()

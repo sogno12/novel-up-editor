@@ -1,57 +1,19 @@
 /**
  * useEditorPane — 독립적인 에디터 패널 상태
  * reactive() 내부 상태 사용으로 Pinia 중첩 ref 반응성 문제 방지
+ *
+ * [변경] content를 MD 원문 그대로 보관. HTML 변환 없음.
  */
 import { reactive, watch } from 'vue'
 import { useLocalStore } from '../stores/local'
 import { useDriveStore } from '../stores/drive'
 import { useSettingsStore } from '../stores/settings'
-import { marked } from 'marked'
-import TurndownService from 'turndown'
-
-marked.setOptions({ breaks: true, gfm: true })
-const turndown = new TurndownService({ headingStyle: 'atx', hr: '---', bulletListMarker: '-' })
-
-// 빈 줄(엔터 여러 번) 보존을 위한 커스텀 규칙
-turndown.addRule('emptyParagraphs', {
-    filter: function (node) {
-        return node.nodeName === 'P' && (node.innerHTML.trim() === '' || node.innerHTML === '<br>')
-    },
-    replacement: function () {
-        return '\n\n'
-    }
-})
-
-// TipTap에서 줄바꿈이 `<br>`로 넘어오는 경우도 빈 줄로 취급
-turndown.addRule('lineBreaks', {
-    filter: 'br',
-    replacement: function (content, node, options) {
-        // block 요소 안의 맨 끝 br은 무시 (보통 에디터 호환용)
-        if (node.parentNode && node.parentNode.lastChild === node && node.parentNode.nodeName !== 'P') {
-            return ''
-        }
-        return '\n'
-    }
-})
-
-function mdToHtml(md) {
-    if (!md) return ''
-    // 마크다운 파싱 후 한 쌍의 연속된 줄바꿈이 빈 문단이 되도록 처리 보강 (Tiptap 호환성)
-    const html = marked.parse(md.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
-    // 에디터에서 빈 줄 높이를 잡으려면 <p></p> 대신 <p><br></p>가 유리함
-    return html.replace(/<p><\/p>/g, '<p><br></p>')
-}
-
-function htmlToMd(html) {
-    if (!html) return ''
-    return turndown.turndown(html)
-}
 
 export function useEditorPane(defaults = {}) {
     // 모든 상태를 reactive() 하나로 관리 — 중첩 ref 문제 없음
     const state = reactive({
         currentFile: null,
-        content: '',
+        content: '',        // MD 원문 그대로 보관
         isDirty: false,
         saveStatus: 'saved',
         isLoadingFile: false,
@@ -60,6 +22,9 @@ export function useEditorPane(defaults = {}) {
         fontSize: defaults.fontSize || 100,
         editorAlign: defaults.editorAlign || 'center',
         editorWidth: defaults.editorWidth || '720px',
+        lineHeight: defaults.lineHeight || 2.0,
+        editorPadding: defaults.editorPadding || 20,
+        paragraphSpacing: defaults.paragraphSpacing || 100,
         lastSaveType: 'manual',
     })
 
@@ -75,23 +40,25 @@ export function useEditorPane(defaults = {}) {
 
         try {
             const localStore = useLocalStore()
-            // 오프라인 퍼스트: 로컬 DB에서 즉각 로드 (0.1초 렌더링)
+            // 오프라인 퍼스트: 로컬 DB에서 즉각 로드
             let localData = await localStore.getFileLocal(file.id)
 
             // 아직 본문을 한 번도 다운받지 않은 껍데기 메타데이터인 경우 (최초 동기화 직후)
             if (localData && localData.localModified === 0 && localData.syncStatus === 'remote_newer') {
                 const driveStore = useDriveStore()
                 try {
-                    // 구글 드라이브에서 본문을 즉시 다운로드하여 덮어씁니다.
+                    // 로컬 DB에 저장된 메타데이터를 기반으로 파일 다운로드
                     await driveStore.pullFile(localData)
-                    // pullFile 내부에서 localData.content가 갱신됨
+                    // 로컬 DB에 저장된 메타데이터를 기반으로 파일 로컬 저장
+                    await localStore.saveFileLocal(localData)
                 } catch (e) {
                     console.warn('가벼운 로딩 실패 - 오프라인이거나 권한이 없습니다.', e)
                 }
             }
 
+            // [변경] MD 원문 그대로 content에 저장
             if (localData && localData.content) {
-                state.content = mdToHtml(localData.content)
+                state.content = localData.content
             } else {
                 state.content = ''
             }
@@ -119,7 +86,9 @@ export function useEditorPane(defaults = {}) {
 
         try {
             const localStore = useLocalStore()
-            const md = htmlToMd(state.content)
+
+            // [변경] content가 이미 MD 원문이므로 변환 없이 그대로 저장
+            const md = state.content
 
             // 파일 상태 정의: 기존 상태 머신 전이
             let newStatus = 'local_unsynced'
@@ -140,7 +109,6 @@ export function useEditorPane(defaults = {}) {
                 syncStatus: newStatus
             }
 
-            // 🔍 [진단] 저장 전 객체 필드 확인
             console.log(`[saveFile] 저장할 객체 필드:`, Object.keys(updatedFile), `| novelId=${updatedFile.novelId || '❌없음'}, isSetting=${updatedFile.isSetting || '❌없음'}`)
 
             await localStore.saveFileLocal(updatedFile)
@@ -159,7 +127,7 @@ export function useEditorPane(defaults = {}) {
                 driveStore.files[idx].localModified = updatedFile.localModified
             }
 
-            // 시각적 피드백을 위해 체감 로딩 시간 최소 1초 보장
+            // 시각적 피드백을 위해 최소 1초 보장
             const elapsed = Date.now() - startTime
             if (elapsed < 1000) {
                 await new Promise(resolve => setTimeout(resolve, 1000 - elapsed))
@@ -169,7 +137,7 @@ export function useEditorPane(defaults = {}) {
             state.saveStatus = 'saved'
             state.lastSaved = new Date()
 
-            // 🔍 [진단] 저장 완료 후 파일 트리 덤프
+            // [진단] 로컬 파일 트리 확인
             const driveStoreForDump = useDriveStore()
             await driveStoreForDump._dumpLocalFileTree('파일저장')
         } catch (e) {

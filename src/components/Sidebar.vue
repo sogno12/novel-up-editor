@@ -3,7 +3,6 @@
   <div v-if="pane.isMobile && pane.isSidebarOpen" class="sidebar-backdrop" @click="pane.toggleSidebar()"></div>
 
   <aside class="sidebar" :class="{
-    collapsed: editor.isFocusMode,
     'is-loading': drive.isLoading || drive.isLoadingFiles,
     'is-mobile': pane.isMobile,
     'is-open': pane.isSidebarOpen,
@@ -606,7 +605,6 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useAlertStore } from '../stores/alertStore'
 import { useDriveStore } from '../stores/drive'
-import { useEditorStore } from '../stores/editor'
 import { usePaneStore } from '../stores/pane'
 import { useSyncQueueStore } from '../stores/syncQueue'
 import { openLocalImportDialog } from '../utils/fileImport'
@@ -615,7 +613,6 @@ import SearchPanel from './SearchPanel.vue'
 const emit = defineEmits(['open-settings', 'open-logs'])
 const auth = useAuthStore()
 const drive = useDriveStore()
-const editor = useEditorStore()
 const pane = usePaneStore()
 const syncQueue = useSyncQueueStore()
 const alertStore = useAlertStore()

@@ -9,7 +9,7 @@
 
     <!-- Toolbar -->
     <div class="pane-toolbar" v-if="pane.currentFile">
-      <!-- 분할 모드: 활성 배지 (툰바 안의 chip) -->
+      <!-- 분할 모드: 활성 배지 -->
       <span v-if="splitMode" class="pane-badge-chip" :class="isActive ? 'badge-active' : 'badge-idle'">
         {{ isActive ? '✏' : '○' }}
       </span>
@@ -32,6 +32,13 @@
       <button class="btn-icon file-close-btn" @click.stop="closeFile" title="파일 닫기" :disabled="isLocked">✕</button>
 
       <div class="pane-toolbar-spacer"></div>
+
+
+      <!-- 편집 / 읽기 모드 토글 -->
+      <button class="btn-icon preview-toggle-btn" @click="togglePreview" :title="isPreview ? '편집 모드로' : '읽기 모드로'"
+        :disabled="isLocked">
+        {{ isPreview ? '✏️' : '📖' }}
+      </button>
 
       <!-- 패널 개별 설정: 텍스트 옵션 드롭다운 -->
       <div class="text-options-wrapper" ref="textMenuWrapperRef">
@@ -80,9 +87,9 @@
             </div>
           </div>
 
-          <!-- 문단 간격 (엔터 간격) -->
+          <!-- 문단 간격 (읽기 모드 전용) -->
           <div class="menu-row">
-            <span class="menu-label">문단 간격</span>
+            <span class="menu-label">문단 간격 <small class="label-hint">읽기</small></span>
             <div class="control-group">
               <button class="btn-icon size-btn" @click="pane.paragraphSpacing = Math.max(0, pane.paragraphSpacing - 10)"
                 title="좁게">-</button>
@@ -133,6 +140,14 @@
         <span class="save-label">{{ pane.saveStatus === 'saving' ? '저장 중' : '저장' }}</span>
       </button>
 
+      <!-- MD 복사 버튼 -->
+      <button class="btn-icon copy-btn" @click="copyMarkdown" :title="copyState === 'copied' ? '복사됨!' : 'MD 전체 복사'"
+        :disabled="isLocked">
+        <span class="copy-btn-inner" :class="{ 'is-copied': copyState === 'copied' }">
+          {{ copyState === 'copied' ? '✅' : '📋' }}
+        </span>
+      </button>
+
       <!-- 분할 닫기 버튼 -->
       <button v-if="splitMode && closable" class="btn-icon close-btn" @click.stop="$emit('close')"
         title="패널 닫기">✕</button>
@@ -149,16 +164,29 @@
     </div>
 
     <!-- Editor Area -->
-    <div v-else class="pane-scroll" :style="{
+    <div v-else class="pane-scroll" ref="scrollRef" :style="{
       '--pane-font': fontVar,
       '--pane-size-ratio': pane.fontSize,
       '--pane-line-height': pane.lineHeight,
       '--pane-padding-x': pane.editorPadding + 'px',
       '--pane-p-margin': pane.paragraphSpacing
-    }" @keydown.ctrl.s.prevent="pane.saveFile()" @keydown.meta.s.prevent="pane.saveFile()">
+    }" @keydown.ctrl.s.prevent="pane.saveFile()" @keydown.meta.s.prevent="pane.saveFile()" @scroll.passive="onScroll">
       <div class="pane-inner" :class="`align-${pane.editorAlign}`">
-        <editor-content :editor="tiptap" class="pane-content" />
+
+        <!-- 읽기 모드: marked HTML 렌더링 -->
+        <div v-if="isPreview" class="preview-content pane-content" v-html="renderedHtml">
+        </div>
+
+        <!-- 편집 모드: MD 텍스트 textarea -->
+        <textarea v-else ref="textareaRef" class="md-textarea pane-content" :value="pane.content" :disabled="isLocked"
+          placeholder="오늘도 좋은 글을 쓰세요..." @input="onInput" spellcheck="false"></textarea>
       </div>
+    </div>
+
+    <!-- 스크롤 플로팅 버튼 (에디터 팜에 절대 위치) -->
+    <div class="scroll-float-btns" v-if="pane.currentFile">
+      <button class="scroll-float-btn" @click="scrollToTop" :disabled="!showScrollTop" title="맨 위로">↑</button>
+      <button class="scroll-float-btn" @click="scrollToBottom" :disabled="!showScrollBottom" title="맨 아래로">↓</button>
     </div>
 
     <!-- 패널 하단 글자수 -->
@@ -203,14 +231,14 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import { useEditor, EditorContent } from '@tiptap/vue-3'
-import StarterKit from '@tiptap/starter-kit'
-import CharacterCount from '@tiptap/extension-character-count'
+import { marked } from 'marked'
 import { useAuthStore } from '../stores/auth'
 import { useDriveStore } from '../stores/drive'
 import { useLogStore } from '../stores/logStore'
 import { useAlertStore } from '../stores/alertStore'
 import { usePaneStore } from '../stores/pane'
+
+marked.setOptions({ breaks: true, gfm: true })
 
 const props = defineProps({
   pane: { type: Object, required: true },
@@ -227,7 +255,7 @@ const alertStore = useAlertStore()
 const storePane = usePaneStore()
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || props.pane.isLoadingFile)
 
-// 드롭다운 메뉴 밖 클릭 감지 핸들러
+// ─── 드롭다운 메뉴 밖 클릭 감지 ───
 const showTextMenu = ref(false)
 const textMenuWrapperRef = ref(null)
 
@@ -238,6 +266,104 @@ function handleOutsideClick(e) {
 }
 onMounted(() => document.addEventListener('mousedown', handleOutsideClick))
 onBeforeUnmount(() => document.removeEventListener('mousedown', handleOutsideClick))
+
+// ─── 스크롤 플로팅 버튼 ───
+const showScrollTop = ref(false)
+const showScrollBottom = ref(false)
+
+function onScroll() {
+  const el = scrollRef.value
+  if (!el) return
+  const { scrollTop, scrollHeight, clientHeight } = el
+  showScrollTop.value = scrollTop > 80
+  showScrollBottom.value = scrollTop < scrollHeight - clientHeight - 80
+}
+
+function scrollToTop() {
+  scrollRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function scrollToBottom() {
+  const el = scrollRef.value
+  if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+}
+
+// ─── 편집 / 읽기 모드 ───
+const isPreview = ref(false)
+const scrollRef = ref(null)
+const textareaRef = ref(null)
+
+const renderedHtml = computed(() => {
+  if (!props.pane.content) return ''
+  // \n\n(빈 줄, 엔터 두번)마다 non-breaking space 빈 단락을 삽입하여
+  // 읽기모드에서 텍스트 편집기와 동일하게 빈 줄 하나로 표시
+  const processed = props.pane.content
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/\n\n/g, '\n\n\u00A0\n\n')
+  return marked.parse(processed)
+})
+
+function togglePreview() {
+  const el = scrollRef.value
+  const maxScroll = el ? Math.max(1, el.scrollHeight - el.clientHeight) : 1
+  const ratio = el ? el.scrollTop / maxScroll : 0
+
+  isPreview.value = !isPreview.value
+
+  nextTick(() => {
+    if (!isPreview.value) resizeTextarea()
+    // rAF: 브라우저가 레이아웃을 완료한 뒤 % 기반으로 스크롤 복원
+    requestAnimationFrame(() => {
+      const newEl = scrollRef.value
+      if (newEl) {
+        const newMax = Math.max(0, newEl.scrollHeight - newEl.clientHeight)
+        newEl.scrollTop = ratio * newMax
+      }
+    })
+  })
+}
+
+// ─── textarea 입력 처리 ───
+function onInput(e) {
+  props.pane.updateContent(e.target.value)
+  resizeTextarea()
+}
+
+// textarea를 내용 높이만큼 자동으로 늘림 → 스크롤은 부모 .pane-scroll이 담당
+function resizeTextarea() {
+  const ta = textareaRef.value
+  if (!ta) return
+  ta.style.height = 'auto'
+  ta.style.height = ta.scrollHeight + 'px'
+}
+
+// 외부에서 content가 바뀔 때(파일 열기 등) textarea 동기화 + 리사이즈
+watch(() => props.pane.content, (val) => {
+  if (textareaRef.value && textareaRef.value.value !== val) {
+    textareaRef.value.value = val
+  }
+  if (!isPreview.value) nextTick(resizeTextarea)
+})
+
+// 편집모드로 전환 시 리사이즈
+watch(isPreview, (preview) => {
+  if (!preview) nextTick(resizeTextarea)
+})
+
+// ─── MD 복사 버튼 ───
+const copyState = ref('idle') // 'idle' | 'copied'
+
+async function copyMarkdown() {
+  if (!props.pane.content) return
+  try {
+    await navigator.clipboard.writeText(props.pane.content)
+    copyState.value = 'copied'
+    setTimeout(() => { copyState.value = 'idle' }, 2000)
+  } catch (e) {
+    alertStore.showAlert('클립보드 복사에 실패했습니다.', '복사 실패')
+  }
+}
 
 // ─── 파일명 인라인 수정 ───
 const editingTitle = ref(false)
@@ -263,32 +389,18 @@ function cancelTitle() { editingTitle.value = false }
 // ─── 파일 닫기 ───
 function closeFile() {
   if (isLocked.value || !props.pane.currentFile) return
-  console.log('closeFile')
-  // 변경사항이 있거나(isDirty) 로컬 임시파일이 남아있는 경우 묻기
   if (props.pane.isDirty) {
-    console.log('isDirty:', props.pane.isDirty)
-    if (!confirm('저장되지 않은 변경사항이 있습니다. 저장하지 않고 닫으시겠습니까?')) {
-      return
-    }
+    if (!confirm('저장되지 않은 변경사항이 있습니다. 저장하지 않고 닫으시겠습니까?')) return
   } else {
-    // isDirty가 false여도 업데이트 직전의 임시 파일이 남아있을 수 있음
     const tempStr = localStorage.getItem(`novel_temp_${props.pane.currentFile.id}`)
     if (tempStr) {
-      console.log('tempStr:', tempStr)
-      if (!confirm('저장하지 않은 (임시본) 내용이 있을 수 있습니다. 정말 닫으시겠습니까?')) {
-        return
-      }
+      if (!confirm('저장하지 않은 (임시본) 내용이 있을 수 있습니다. 정말 닫으시겠습니까?')) return
     }
   }
-
-  // 닫기로 결정했으면 해당 파일의 Temp 저장소도 깨끗하게 비워주기
   localStorage.removeItem(`novel_temp_${props.pane.currentFile.id}`)
-
   props.pane.currentFile = null
   props.pane.content = ''
 }
-
-// ─── 정렬 수정 삭제됨 (드롭다운으로 이동) ───
 
 // ─── 동기화 UI 연동 ───
 function getSyncIcon(status) {
@@ -305,8 +417,6 @@ function getSyncTitle(status) {
 }
 async function triggerSyncAction() {
   if (isLocked.value || !props.pane.currentFile) return
-  // Sidebar.js 에 있는 모달을 띄우거나, 간단히 confirm 문을 띄워 여기서 직접 실행할 수도 있음.
-  // Sidebar가 떠 있는 데스크탑 환경 고려:
   if (props.pane.currentFile.syncStatus === 'local_unsynced') {
     if (confirm('현재 로컬로 작성된 내용을 구글 드라이브에 안전하게 반영할까요?')) {
       await drive.pushFile(props.pane.currentFile)
@@ -322,54 +432,18 @@ async function triggerSyncAction() {
 }
 
 // ─── CSS 폰트 변수 ───
-const FONTS = { outfit: "'Outfit', 'Noto Sans KR', sans-serif", serif: "'Noto Serif KR', serif", sans: "'Noto Sans KR', sans-serif", nanum: "'Nanum Myeongjo', serif", batang: "'Batang', 'KoPub Batang', 'Noto Serif KR', serif" }
+const FONTS = {
+  outfit: "'Outfit', 'Noto Sans KR', sans-serif",
+  serif: "'Noto Serif KR', serif",
+  sans: "'Noto Sans KR', sans-serif",
+  nanum: "'Nanum Myeongjo', serif",
+  batang: "'Batang', 'KoPub Batang', 'Noto Serif KR', serif"
+}
 const fontVar = computed(() => FONTS[props.pane.fontFamily] || FONTS.serif)
 
-// ─── Tiptap ───
-const tiptap = useEditor({
-  extensions: [StarterKit, CharacterCount],
-  content: props.pane.content,
-  editorProps: {
-    attributes: {
-      class: 'prose-editor',
-      'data-placeholder': '오늘도 좋은 글을 쓰세요...',
-    }
-  },
-  onUpdate({ editor: e }) {
-    props.pane.updateContent(e.getText() ? e.getHTML() : '')
-  },
-})
-
-watch(isLocked, (locked) => {
-  if (tiptap.value) tiptap.value.setEditable(!locked)
-})
-
-watch(() => props.pane.content, (val) => {
-  if (!tiptap.value) return
-  if (tiptap.value.getHTML() === val) return
-  tiptap.value.commands.setContent(val || '', false)
-})
-
-// ─── 저장 일시 포맷 ───
-const lastSavedLabel = computed(() => {
-  if (!props.pane.lastSaved) return ''
-  const d = new Date(props.pane.lastSaved)
-  const MM = String(d.getMonth() + 1).padStart(2, '0')
-  const DD = String(d.getDate()).padStart(2, '0')
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  return ` (${MM}/${DD} ${hh}:${mm})`
-})
-
-// ─── 글자수 ───
-const charCount = computed(() => {
-  const text = (props.pane.content || '').replace(/<[^>]*>/g, '')
-  return text.length
-})
-const charCountNoSpace = computed(() => {
-  const text = (props.pane.content || '').replace(/<[^>]*>/g, '').replace(/\s/g, '')
-  return text.length
-})
+// ─── 글자수 (MD 원문 그대로 카운트) ───
+const charCount = computed(() => (props.pane.content || '').length)
+const charCountNoSpace = computed(() => (props.pane.content || '').replace(/\s/g, '').length)
 
 // ─── 로그 세션 관리 ───
 const currentSession = ref({
@@ -384,7 +458,7 @@ function toggleWritingType() {
 }
 
 function initSession(content) {
-  const text = (content || '').replace(/<[^>]*>/g, '')
+  const text = content || ''
   currentSession.value = {
     openedAt: Date.now(),
     charsBeforeWith: text.length,
@@ -418,7 +492,6 @@ function generateAndSaveLog(fileInfo, saveType = 'manual') {
     withoutSpaces: charCountNoSpace.value
   }
 
-  // 변경된 내용이 1글자도 없다면 로그 기록 무시
   if (currentSession.value.charsBeforeWith === countsAfter.withSpaces &&
     currentSession.value.charsBeforeWithout === countsAfter.withoutSpaces) {
     return
@@ -451,7 +524,6 @@ function generateAndSaveLog(fileInfo, saveType = 'manual') {
   logStore.addLog(logEntry)
   console.log('📝 새 로그 기록 완료:', logEntry)
 
-  // 다음 저장을 위해 기준점(openedAt, 글자수)을 현재 상태로 리셋
   currentSession.value.openedAt = savedAt
   currentSession.value.charsBeforeWith = countsAfter.withSpaces
   currentSession.value.charsBeforeWithout = countsAfter.withoutSpaces
@@ -481,7 +553,6 @@ function formatTime(date) {
 }
 
 function displayName(name) { return name?.replace(/\.md$/, '') || '' }
-onBeforeUnmount(() => { tiptap.value?.destroy() })
 </script>
 
 <style scoped>
@@ -558,8 +629,8 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 .pane-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 10px;
   height: 44px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
@@ -608,7 +679,6 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   font-size: 11px;
   color: var(--text-muted);
   padding: 4px;
-  margin-left: 2px;
   flex-shrink: 0;
 }
 
@@ -630,6 +700,45 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 
 .pane-toolbar-spacer {
   flex: 1;
+}
+
+/* 복사 버튼 */
+.copy-btn {
+  font-size: 15px;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  transition: all var(--transition);
+}
+
+.copy-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-soft);
+}
+
+.copy-btn-inner {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.copy-btn-inner.is-copied {
+  transform: scale(1.2);
+}
+
+/* 미리보기 토글 버튼 */
+.preview-toggle-btn {
+  font-size: 15px;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  transition: all var(--transition);
+}
+
+.preview-toggle-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-soft);
 }
 
 /* 텍스트 옵션 드롭다운 메뉴 */
@@ -661,7 +770,7 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   padding: 12px;
-  width: 220px;
+  width: 232px;
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -679,6 +788,17 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   font-size: 12px;
   color: var(--text-secondary);
   font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.label-hint {
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  border-radius: 3px;
+  padding: 1px 4px;
 }
 
 .control-group {
@@ -837,6 +957,49 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   color: var(--text-muted);
 }
 
+/* 스크롤 플로팅 버튼: .editor-pane(position:relative) 기준 절대 위치 */
+.scroll-float-btns {
+  position: absolute;
+  right: 20px;
+  bottom: calc(var(--statusbar-h, 28px) + 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.scroll-float-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 14px;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.2s ease, background 0.15s, color 0.15s;
+}
+
+.scroll-float-btn:disabled {
+  opacity: 0.25;
+  cursor: default;
+  box-shadow: none;
+}
+
+.scroll-float-btn:not(:disabled):hover {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
 /* 에디터 스크롤 */
 .pane-scroll {
   flex: 1;
@@ -852,7 +1015,7 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
 .pane-inner {
   width: 100%;
   max-width: var(--editor-max-width, 720px);
-  padding: 0 var(--pane-padding-x) 80px;
+  padding: 24px var(--pane-padding-x) 80px;
   transition: padding var(--transition);
 }
 
@@ -870,21 +1033,120 @@ onBeforeUnmount(() => { tiptap.value?.destroy() })
   margin-right: 0;
 }
 
-/* 패널 고유 폰트/글자크기 적용 */
-.pane-content :deep(.ProseMirror) {
+/* pane-content 공통: 텍스트 스타일만 */
+.pane-content {
   font-family: var(--pane-font);
   font-size: calc(17px * var(--pane-size-ratio) / 100);
   line-height: var(--pane-line-height);
+  color: var(--text-primary);
+}
+
+/* MD textarea 편집기 */
+.md-textarea {
+  width: 100%;
+  /* 내용에 따라 자동으로 높이가 늘어남 → 스크롤은 부모 .pane-scroll이 담당 */
+  height: auto;
+  min-height: 60vh;
+  overflow: hidden;
+  resize: none;
+  border: none;
   outline: none;
+  background: transparent;
+  padding: 0;
+  word-break: break-word;
+  white-space: pre-wrap;
+  caret-color: var(--accent);
   transition: font-size var(--transition), line-height var(--transition);
 }
 
-.pane-content :deep(.ProseMirror p) {
-  margin: calc(1em * var(--pane-line-height) * var(--pane-p-margin) / 100) 0;
-  transition: margin var(--transition);
+.md-textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.6;
 }
 
-/* 제목 등 다른 블록에도 적용을 원한다면 추가 가능 (지금은 단락 p태그 위주) */
+.md-textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 읽기모드 HTML 렌더링 */
+.preview-content {
+  min-height: 60vh;
+}
+
+.preview-content :deep(h1),
+.preview-content :deep(h2),
+.preview-content :deep(h3),
+.preview-content :deep(h4) {
+  font-family: var(--pane-font);
+  font-weight: 700;
+  margin: 1.2em 0 0.4em;
+  color: var(--text-primary);
+}
+
+.preview-content :deep(h1) {
+  font-size: 1.6em;
+}
+
+.preview-content :deep(h2) {
+  font-size: 1.35em;
+}
+
+.preview-content :deep(h3) {
+  font-size: 1.15em;
+}
+
+.preview-content :deep(p) {
+  /* 기본 margin 제거: \n\n마다 &nbsp; 빈 단락이 삽입되어 자연스러운 빈 줄로 표현됨 */
+  margin: 0;
+  line-height: var(--pane-line-height);
+}
+
+
+
+.preview-content :deep(strong) {
+  font-weight: 700;
+}
+
+.preview-content :deep(em) {
+  font-style: italic;
+}
+
+.preview-content :deep(hr) {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.5em 0;
+}
+
+.preview-content :deep(blockquote) {
+  border-left: 3px solid var(--accent-soft);
+  padding-left: 1em;
+  color: var(--text-secondary);
+  margin: 1em 0;
+}
+
+.preview-content :deep(code) {
+  background: var(--bg-hover);
+  padding: 0.1em 0.4em;
+  border-radius: 3px;
+  font-size: 0.9em;
+  font-family: monospace;
+}
+
+.preview-content :deep(pre) {
+  background: var(--bg-hover);
+  padding: 1em;
+  border-radius: var(--radius);
+  overflow-x: auto;
+}
+
+.preview-content :deep(ul),
+.preview-content :deep(ol) {
+  padding-left: 1.5em;
+  margin: 0.5em 0;
+}
+
+/* 패널 고유 폰트/글자크기 적용 */
 .status-bar {
   display: flex;
   align-items: center;
