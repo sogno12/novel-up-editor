@@ -655,23 +655,26 @@ export const useDriveStore = defineStore('drive', () => {
 
     async function deleteNovel(novelId) {
         const auth = useAuthStore()
-        if (!auth.isLoggedIn) return
 
-        if (auth.isExpired) {
-            auth.expireSession()
-            auth.login()
-            throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
-        }
+        if (!novelId.startsWith('local_')) {
+            if (!auth.isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
 
-        try {
-            await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
-        } catch (e) {
-            if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
+            if (auth.isExpired) {
                 auth.expireSession()
                 auth.login()
                 throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
             }
-            throw e
+
+            try {
+                await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
+            } catch (e) {
+                if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
+                    auth.expireSession()
+                    auth.login()
+                    throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
+                }
+                throw e
+            }
         }
 
         novels.value = novels.value.filter(n => n.id !== novelId)
@@ -681,8 +684,14 @@ export const useDriveStore = defineStore('drive', () => {
         }
 
         const localStore = useLocalStore()
-        const fetched = novels.value
-        await localStore.saveNovelsLocal(fetched)
+        await localStore.saveNovelsLocal(novels.value)
+
+        // 로컬 DB에 남아있는 해당 소설의 모든 하위 파일/폴더 삭제
+        const allLocalFiles = await localStore.getAllFilesLocal()
+        const toDelete = allLocalFiles.filter(f => f.novelId === novelId)
+        for (const f of toDelete) {
+            await localStore.deleteFileLocal(f.id)
+        }
     }
 
     // (명시적 통신) ☁️⬆️ 로컬 변경분을 구글 드라이브로 업로드 (Push)

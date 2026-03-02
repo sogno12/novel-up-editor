@@ -36,6 +36,8 @@
   <TokenExpiredModal v-if="auth.isExpired" />
   <!-- 알림 모달 -->
   <AlertModal />
+  <!-- 공통 Confirm 모달 -->
+  <ConfirmModal />
 </template>
 
 <script setup>
@@ -59,6 +61,7 @@ import SettingsModal from './components/SettingsModal.vue'
 import LogDashboard from './components/LogDashboard.vue'
 import TokenExpiredModal from './components/TokenExpiredModal.vue'
 import AlertModal from './components/AlertModal.vue'
+import ConfirmModal from './components/ConfirmModal.vue'
 
 import { useAutoLock } from './composables/useAutoLock'
 

@@ -40,39 +40,10 @@
       <button class="btn-icon" style="font-size:11px;padding:3px" @click="drive.error = null">✕</button>
     </div>
 
-    <!-- 소설 선택 드롭다운 -->
-    <div class="novel-selector" v-if="drive.novels.length > 0" ref="dropdownRef">
-      <div class="novel-selector-row">
-        <div class="novel-dropdown" @click="showNovelDropdown = !showNovelDropdown">
-          <span class="novel-current-icon">📖</span>
-          <span class="novel-current-name">{{ drive.currentNovel?.name || '소설 선택' }}</span>
-          <span class="novel-arrow">{{ showNovelDropdown ? '▲' : '▼' }}</span>
-        </div>
-        <button class="btn-icon" @click="showNewNovelModal = true" title="새 소설 만들기"
-          :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
-        <button class="btn-icon novel-delete-btn" v-if="drive.currentNovel"
-          @click.stop="confirmDeleteNovel(drive.currentNovel)" title="이 소설 삭제">✕</button>
-      </div>
-      <!-- 드롭다운 목록 -->
-      <div class="novel-dropdown-list" v-if="showNovelDropdown">
-        <div v-for="novel in drive.novels" :key="novel.id" class="novel-option"
-          :class="{ active: drive.currentNovel?.id === novel.id }" @click="selectNovel(novel)">
-          <span>📄</span>
-          <span>{{ novel.name }}</span>
-          <span v-if="drive.currentNovel?.id === novel.id" class="novel-check">✓</span>
-        </div>
-      </div>
-    </div>
+    <!-- 소설 선택 -->
+    <NovelSelector @new-novel="showNewNovelModal = true" @delete-novel="confirmDeleteNovel" ref="novelSelectorRef" />
 
-    <!-- 소설 없을 때 -->
-    <div class="sidebar-empty-novels" v-else-if="!drive.isLoading">
-      <p>소설이 없습니다</p>
-      <button class="btn btn-primary" style="font-size:13px;margin-top:10px" @click="showNewNovelModal = true">
-        첫 소설 만들기 ＋
-      </button>
-    </div>
-
-    <!-- 🔄 동기화 배너 (탭 위에 항상 표시) -->
+    <!-- 🔄 동기화 배너 -->
     <div class="sync-banner"
       v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
       <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
@@ -85,7 +56,7 @@
       </button>
     </div>
 
-    <!-- 🌟 최상단 탭 네비게이션 (소설 선택 시에만 보임) -->
+    <!-- 🌟 탭 네비게이션 -->
     <div class="sidebar-tabs" v-if="drive.currentNovel">
       <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'chapters' }"
         @click="currentSidebarTab = 'chapters'">📖 목차</button>
@@ -95,183 +66,20 @@
         @click="currentSidebarTab = 'search'">🔍 검색</button>
     </div>
 
-    <!-- =============== [TAB: 목차] =============== -->
-    <template v-if="drive.currentNovel && currentSidebarTab === 'chapters'">
-      <!-- 구분선 + 화 추가 버튼 -->
-      <div class="chapter-header">
-        <span class="chapter-label">화 목록</span>
-        <div class="chapter-actions">
-          <button class="btn-icon" @click="showNewFileModal = true" title="새 화/폴더 추가">＋</button>
-          <button class="btn-icon split-pane-btn" @click="pane.toggleSplit()"
-            :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'" :class="{ 'split-active': pane.splitEnabled }">⊞</button>
-        </div>
-      </div>
+    <!-- TAB: 목차 -->
+    <ChapterTab v-if="drive.currentNovel && currentSidebarTab === 'chapters'" :is-deleting-id="isDeletingId"
+      :current-idx="currentIdx" :active-file="activeFile" @delete-file="confirmDelete" @sync-action="handleSyncAction"
+      @prev="prevEpisode" @next="nextEpisode" />
 
-      <!-- 화 목록 본문 -->
-      <div class="sidebar-files">
-        <div v-if="drive.isLoadingFiles" class="sidebar-loading">
-          <span class="spin">⟳</span> 불러오는 중...
-        </div>
-        <div v-else-if="drive.currentNovel && drive.files.length === 0" class="sidebar-empty">
-          화가 없습니다.<br />
-          <button class="btn btn-ghost" style="margin-top:12px;font-size:13px" @click="showNewFileModal = true">첫 화 만들기
-            ＋</button>
-        </div>
-        <!-- 동기화 진행 상황 표시 -->
-        <div v-if="syncQueue.isSyncing" class="sidebar-loading"
-          style="font-size: 11px; padding: 8px; color: var(--accent);">
-          <span class="spin">⟳</span> 백그라운드 구글 업로드 중... ({{ syncQueue.queue.length }}개 남음)
-        </div>
+    <!-- TAB: 설정집 -->
+    <SettingsTab v-else-if="drive.currentNovel && currentSidebarTab === 'settings'" :is-deleting-id="isDeletingId"
+      :active-file="activeFile" @delete-file="confirmDelete" @sync-action="handleSyncAction" />
 
-        <!-- 1-Depth 폴더 구조 렌더링 시작 -->
-        <template v-for="folder in visibleFolders" :key="folder.id">
-          <div class="folder-header" @click="toggleFolder(folder.id)" :class="{ active: openFolders[folder.id] }">
-            <span class="folder-icon">{{ openFolders[folder.id] ? '📂' : '📁' }}</span>
-            <span class="folder-name">{{ folder.name }}</span>
-            <span class="folder-count">({{ getFilesByFolder(folder.id).length }})</span>
-            <span class="folder-chevron">{{ openFolders[folder.id] ? '▼' : '▶' }}</span>
-          </div>
-
-          <div v-if="openFolders[folder.id]" class="folder-content">
-            <div v-if="getFilesByFolder(folder.id).length === 0" class="folder-empty">
-              비어있음
-            </div>
-            <div v-for="(file, idx) in getFilesByFolder(folder.id)" :key="file.id" class="file-item file-indented"
-              :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }"
-              @click="handleFileClick(file)">
-              <!-- 인라인 파일명 수정 -->
-              <input v-if="renamingId === file.id" :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft"
-                class="file-rename-input" @click.stop @keyup.enter="commitRename(file)" @keyup.esc="cancelRename"
-                @blur="commitRename(file)" />
-              <span v-else class="file-name">{{ displayName(file.name) }}</span>
-
-              <!-- 동기화 상태 뱃지 -->
-              <!-- 🛠️ [FIX Bug 5] local_unsynced 뱃지도 표시하여 잠금 후에도 미동기화 상태 확인 가능 -->
-              <span
-                v-if="file.syncStatus === 'local_unsynced' || (auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict'))"
-                class="sync-badge" :class="'status-' + file.syncStatus" @click.stop="handleSyncAction(file)"
-                :title="getSyncTitle(file.syncStatus)">
-                {{ getSyncIcon(file.syncStatus) }}
-              </span>
-
-              <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
-              <button class="btn-icon file-delete" @click.stop="confirmDelete(file)"
-                :disabled="isDeletingId === file.id" title="삭제">
-                <span v-if="isDeletingId === file.id" class="spin" style="font-size:10px">⟳</span>
-                <span v-else>✕</span>
-              </button>
-            </div>
-          </div>
-        </template>
-
-        <!-- Root level files -->
-        <div v-for="(file, idx) in uncategorizedFiles" :key="file.id" class="file-item"
-          :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }"
-          @click="handleFileClick(file)">
-          <!-- 인라인 파일명 수정 -->
-          <input v-if="renamingId === file.id" :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft"
-            class="file-rename-input" @click.stop @keyup.enter="commitRename(file)" @keyup.esc="cancelRename"
-            @blur="commitRename(file)" />
-          <span v-else class="file-name">{{ displayName(file.name) }}</span>
-
-          <!-- 🛠️ [FIX Bug 5] 루트 파일에도 local_unsynced 뱃지 표시 -->
-          <span
-            v-if="file.syncStatus === 'local_unsynced' || (auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict'))"
-            class="sync-badge" :class="'status-' + file.syncStatus" @click.stop="handleSyncAction(file)"
-            :title="getSyncTitle(file.syncStatus)">
-            {{ getSyncIcon(file.syncStatus) }}
-          </span>
-
-          <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
-          <button class="btn-icon file-delete" @click.stop="confirmDelete(file)" :disabled="isDeletingId === file.id"
-            title="삭제">
-            <span v-if="isDeletingId === file.id" class="spin" style="font-size:10px">⟳</span>
-            <span v-else>✕</span>
-          </button>
-        </div>
-
-      </div>
-
-      <!-- 이전/다음 편 네비게이션 -->
-      <div class="sidebar-nav" v-if="activeFile && drive.files.length > 1">
-        <button class="btn btn-ghost nav-btn" @click="prevEpisode" :disabled="currentIdx <= 0 || isLocked">← 이전
-          편</button>
-        <button class="btn btn-ghost nav-btn" @click="nextEpisode"
-          :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
-      </div>
-    </template>
-
-    <!-- =============== [TAB: 설정집] =============== -->
-    <template v-else-if="drive.currentNovel && currentSidebarTab === 'settings'">
-      <div class="chapter-header">
-        <span class="chapter-label">설정집 & 메모</span>
-        <div class="chapter-actions">
-          <button class="btn-icon" @click="showNewSettingModal = true" title="새 설정 문서">＋</button>
-        </div>
-      </div>
-
-      <div class="sidebar-files">
-
-        <!-- 설정 폴더 아코디언 -->
-        <template v-for="folder in visibleSettingFolders" :key="folder.id">
-          <div class="folder-header" @click="toggleFolder(folder.id)">
-            <span class="folder-icon">{{ openFolders[folder.id] ? '📂' : '📁' }}</span>
-            <span class="folder-name">{{ folder.name }}</span>
-            <span class="folder-actions">
-              <button class="btn-icon file-delete" @click.stop="confirmDelete(folder)"
-                :disabled="isDeletingId === folder.id" title="삭제">✕</button>
-            </span>
-          </div>
-
-          <div class="folder-content" v-show="openFolders[folder.id]">
-            <div v-for="file in getSettingFilesByFolder(folder.id)" :key="file.id" class="file-item"
-              :class="{ active: activeFile?.id === file.id }" @click="handleFileClick(file)">
-              <span class="file-icon">📘</span>
-              <span class="file-name">{{ displayName(file.name) }}</span>
-              <span v-if="auth.isLoggedIn && (file.syncStatus === 'conflict')" class="sync-badge status-conflict"
-                @click.stop="handleSyncAction(file)" title="충돌">⚠️</span>
-              <button class="btn-icon file-delete" @click.stop="confirmDelete(file)"
-                :disabled="isDeletingId === file.id" title="삭제">✕</button>
-            </div>
-          </div>
-        </template>
-
-        <!-- 루트 설정 문서 목록 -->
-        <div v-for="file in uncategorizedSettingsFiles" :key="file.id" class="file-item"
-          :class="{ active: activeFile?.id === file.id }" @click="handleFileClick(file)">
-          <span class="file-icon">📘</span>
-          <span class="file-name">{{ displayName(file.name) }}</span>
-
-          <!-- 설정 파일은 로컬 저장 우선이므로 동기화 뱃지는 로컬에서 충돌날 때만 (추후 세분화 가능) -->
-          <span v-if="auth.isLoggedIn && (file.syncStatus === 'conflict')" class="sync-badge status-conflict"
-            @click.stop="handleSyncAction(file)" title="충돌">⚠️</span>
-
-          <button class="btn-icon file-delete" @click.stop="confirmDelete(file)" :disabled="isDeletingId === file.id"
-            title="삭제">✕</button>
-        </div>
-
-        <div v-if="visibleSettingFolders.length === 0 && uncategorizedSettingsFiles.length === 0" class="sidebar-empty">
-          설정 문서가 없습니다.
-        </div>
-      </div>
-
-      <!-- 퀵 메모 패널 (하단 고정) -->
-      <div class="quick-memo-panel">
-        <div class="quick-memo-header">⚡ 퀵 메모 (자동 저장)</div>
-        <textarea v-model="quickMemoDraft" class="quick-memo-input" placeholder="떠오른 아이디어를 바로 적어보세요..."
-          @keydown.enter.prevent="saveQuickMemo"></textarea>
-        <button class="btn btn-primary" style="width: 100%; margin-top: 6px; font-size: 11px; padding: 4px;"
-          @click="saveQuickMemo" :disabled="!quickMemoDraft.trim() || isSavingMemo">
-          <span v-if="isSavingMemo" class="spin">⟳</span>
-          <span v-else>메모 남기기 (↵)</span>
-        </button>
-      </div>
-    </template>
-
-    <!-- =============== [TAB: 검색] =============== -->
+    <!-- TAB: 검색 -->
     <template v-else-if="drive.currentNovel && currentSidebarTab === 'search'">
       <SearchPanel />
     </template>
+
 
     <!-- 하단 유저 바 (온라인 / 오프라인 상태 분리) -->
     <div class="sidebar-footer">
@@ -288,7 +96,7 @@
           <button class="user-menu-item" @click="auth.switchProfile(); showUserMenu = false">
             <span>🔄</span> 잠금 및 계정 전환
           </button>
-          <button class="user-menu-item danger" @click="showLogoutModal = true; showUserMenu = false">
+          <button class="user-menu-item danger" @click="handleLogout">
             <span>⏻</span> 로그아웃
           </button>
         </div>
@@ -332,142 +140,6 @@
     </div>
   </div>
 
-  <!-- 새 화/폴더 모달 -->
-  <div class="modal-backdrop" v-if="showNewFileModal" @click.self="showNewFileModal = false">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">새 화/폴더 추가 — {{ drive.currentNovel?.name }}</span>
-        <button class="btn-icon" @click="showNewFileModal = false">✕</button>
-      </div>
-
-      <div style="display:flex; flex-direction:column; gap: 12px; margin-bottom: 16px;">
-        <!-- 종류 선택 (폴더 vs 원고) -->
-        <div style="display:flex; gap: 16px;">
-          <label class="radio-label">
-            <input type="radio" v-model="newItemsType" value="file" />
-            <span>원고(📝)</span>
-          </label>
-          <label class="radio-label">
-            <input type="radio" v-model="newItemsType" value="folder" />
-            <span>새 폴더(📁)</span>
-          </label>
-        </div>
-
-        <!-- 위치 선택 (원고를 만들 때만) -->
-        <div v-if="newItemsType === 'file'">
-          <select v-model="selectedFolderId" class="input" style="padding: 6px;">
-            <option :value="null">-- 분류되지 않은 원고 (최상단) --</option>
-            <option v-for="folder in visibleFolders" :key="folder.id" :value="folder.id">
-              {{ folder.name }}
-            </option>
-          </select>
-        </div>
-
-        <!-- 이름 입력 -->
-        <input v-model="newFileName" class="input"
-          :placeholder="newItemsType === 'folder' ? '폴더명 (예: 1장, 프롤로그)' : '파일명 (예: 1화_만남)'" @keyup.enter="createFile" />
-      </div>
-
-      <p style="font-size:12px;color:var(--text-muted);">💡 앞에 번호를 붙이면 정렬이 편합니다.</p>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showNewFileModal = false" :disabled="isCreating">취소</button>
-        <button class="btn btn-primary" @click="createFile" :disabled="!newFileName.trim() || isCreating">
-          <span v-if="isCreating" class="spin">⟳</span>
-          <span v-else>만들기</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-backdrop" v-if="showNewSettingModal" @click.self="showNewSettingModal = false">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">새 설정 작성</span>
-        <button class="btn-icon" @click="showNewSettingModal = false">✕</button>
-      </div>
-
-      <div style="display:flex; flex-direction:column; gap: 12px; margin-bottom: 16px;">
-        <!-- 종류 선택 (폴더 vs 설정) -->
-        <div style="display:flex; gap: 16px;">
-          <label class="radio-label">
-            <input type="radio" v-model="newSettingType" value="file" />
-            <span>설정집(📝)</span>
-          </label>
-          <label class="radio-label">
-            <input type="radio" v-model="newSettingType" value="folder" />
-            <span>새 폴더(📁)</span>
-          </label>
-        </div>
-
-        <!-- 위치 선택 (설정집을 만들 때만) -->
-        <div v-if="newSettingType === 'file'">
-          <select v-model="selectedSettingFolderId" class="input" style="padding: 6px;">
-            <option :value="null">-- 최상위 --</option>
-            <option v-for="folder in visibleSettingFolders" :key="folder.id" :value="folder.id">
-              {{ folder.name }}
-            </option>
-          </select>
-        </div>
-
-        <!-- 이름 입력 -->
-        <input v-model="newSettingName" class="input"
-          :placeholder="newSettingType === 'folder' ? '폴더명 (예: 세계관)' : '설정명 (예: 주인공)'"
-          @keyup.enter="createSettingFile" />
-      </div>
-
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showNewSettingModal = false" :disabled="isCreating">취소</button>
-        <button class="btn btn-primary" @click="createSettingFile" :disabled="!newSettingName.trim() || isCreating">
-          <span v-if="isCreating" class="spin">⟳</span>
-          <span v-else>만들기</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 화 삭제 확인 -->
-  <div class="modal-backdrop" v-if="deleteTarget" @click.self="deleteTarget = null">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">화 삭제</span>
-        <button class="btn-icon" @click="deleteTarget = null">✕</button>
-      </div>
-      <p style="color:var(--text-secondary);line-height:1.7">
-        <strong style="color:var(--text-primary)">{{ displayName(deleteTarget.name) }}</strong>을(를)<br />
-        삭제하면 Google Drive에서도 제거됩니다. 계속할까요?
-      </p>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="deleteTarget = null" :disabled="!!isDeletingId">취소</button>
-        <button class="btn btn-danger" @click="doDelete" :disabled="!!isDeletingId">
-          <span v-if="isDeletingId" class="spin">⟳</span>
-          <span v-else>삭제</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 소설 삭제 확인 -->
-  <div class="modal-backdrop" v-if="deleteNovelTarget" @click.self="deleteNovelTarget = null">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">⚠️ 소설 삭제</span>
-        <button class="btn-icon" @click="deleteNovelTarget = null">✕</button>
-      </div>
-      <p style="color:var(--text-secondary);line-height:1.7">
-        <strong style="color:var(--text-primary)">{{ deleteNovelTarget?.name }}</strong> 폴더와<br />
-        <span style="color:var(--danger)">안에 있는 모든 화 파일이 삭제됩니다.</span><br />
-        정말 삭제하시겠습니까?
-      </p>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="deleteNovelTarget = null" :disabled="!!isDeletingId">취소</button>
-        <button class="btn btn-danger" @click="doDeleteNovel" :disabled="!!isDeletingId">
-          <span v-if="isDeletingId" class="spin">⟳</span>
-          <span v-else>완전 삭제</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
   <!-- 폴더 가져오기 모달 -->
   <div class="modal-backdrop" v-if="showImportFolderModal" @click.self="showImportFolderModal = false">
     <div class="modal">
@@ -481,12 +153,10 @@
           <input type="radio" v-model="importFolderMode" value="new" />
           <span>새 소설로 만들기</span>
         </label>
-
         <div v-if="importFolderMode === 'new'" style="padding-left: 24px;">
           <input v-model="importFolderNewNovelName" class="input" placeholder="새 소설 이름 입력"
             @keyup.enter="proceedFolderImport" />
         </div>
-
         <label class="radio-label">
           <input type="radio" v-model="importFolderMode" value="current" :disabled="!drive.currentNovel" />
           <span>현재 소설({{ drive.currentNovel?.name || '없음' }})에 추가하기</span>
@@ -500,26 +170,6 @@
           <span v-if="drive.isLoading">처리 중...</span>
           <span v-else>폴더 선택</span>
         </button>
-      </div>
-    </div>
-  </div>
-
-
-
-  <!-- 로그아웃 확인 -->
-  <div class="modal-backdrop" v-if="showLogoutModal" @click.self="showLogoutModal = false">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">로그아웃</span>
-        <button class="btn-icon" @click="showLogoutModal = false">✕</button>
-      </div>
-      <p style="color:var(--text-secondary);line-height:1.7">
-        정말 이 기기에서 계정을 <strong>영구 삭제</strong>하시겠습니까?<br />
-        <span style="font-size:12px;color:var(--danger)">주의: 모든 오프라인 로컬 데이터가 즉시 삭제됩니다!</span>
-      </p>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showLogoutModal = false">취소</button>
-        <button class="btn btn-danger" @click="doLogout">로그아웃</button>
       </div>
     </div>
   </div>
@@ -556,66 +206,27 @@
     </div>
   </div>
 
-  <!-- 일괄 동기화(Push All) 재확인 모달 -->
-  <div class="modal-backdrop" v-if="showSyncAllModal" @click.self="showSyncAllModal = false">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">일괄 클라우드 업로드</span>
-        <button class="btn-icon" @click="showSyncAllModal = false">✕</button>
-      </div>
-      <p style="color:var(--text-secondary);line-height:1.7">
-        현재 로컬에만 저장된 내용 <strong style="color:var(--accent)">{{ localUnsyncedFiles.length }}개</strong>의 파일을<br />구글
-        드라이브에 모두 반영하시겠습니까?
-      </p>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showSyncAllModal = false" :disabled="isSyncingAll">취소</button>
-        <button class="btn btn-primary" @click="doSyncAllLocal" :disabled="isSyncingAll">
-          <span v-if="isSyncingAll" class="spin">⟳</span>
-          <span v-else>모두 업로드</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 일괄 클라우드 다운로드(Pull All) 재확인 모달 -->
-  <div class="modal-backdrop" v-if="showPullAllModal" @click.self="showPullAllModal = false">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">일괄 클라우드 다운로드</span>
-        <button class="btn-icon" @click="showPullAllModal = false">✕</button>
-      </div>
-      <p style="color:var(--text-secondary);line-height:1.7">
-        클라우드에 있는 새로운 내용 <strong style="color:var(--accent)">{{ remoteNewerFiles.length }}개</strong>의 파일을<br />로컬 기기로 모두
-        다운로드하시겠습니까?
-      </p>
-      <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showPullAllModal = false" :disabled="isPullingAll">취소</button>
-        <button class="btn btn-primary" @click="doPullAllRemote" :disabled="isPullingAll">
-          <span v-if="isPullingAll" class="spin">⟳</span>
-          <span v-else>모두 다운로드</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useAlertStore } from '../stores/alertStore'
+import { useConfirmStore } from '../stores/confirmStore'
 import { useDriveStore } from '../stores/drive'
 import { usePaneStore } from '../stores/pane'
-import { useSyncQueueStore } from '../stores/syncQueue'
 import { openLocalImportDialog } from '../utils/fileImport'
 import SearchPanel from './SearchPanel.vue'
+import NovelSelector from './sidebar/NovelSelector.vue'
+import ChapterTab from './sidebar/ChapterTab.vue'
+import SettingsTab from './sidebar/SettingsTab.vue'
 
 const emit = defineEmits(['open-settings', 'open-logs'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const pane = usePaneStore()
-const syncQueue = useSyncQueueStore()
 const alertStore = useAlertStore()
+const confirmStore = useConfirmStore()
 
 const currentSidebarTab = ref('chapters') // 'chapters' | 'settings' | 'search'
 
@@ -623,23 +234,9 @@ const currentSidebarTab = ref('chapters') // 'chapters' | 'settings' | 'search'
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
 
 const showNewNovelModal = ref(false)
-const showNewFileModal = ref(false)
-const showNewSettingModal = ref(false)
-const showLogoutModal = ref(false)
-const showNovelDropdown = ref(false)
+
 const showUserMenu = ref(false)
 const newNovelName = ref('')
-const newFileName = ref('')
-
-const newSettingName = ref('')
-const newSettingType = ref('file') // 'file' | 'folder'
-const selectedSettingFolderId = ref(null)
-
-const deleteTarget = ref(null)
-const deleteNovelTarget = ref(null)
-
-const quickMemoDraft = ref('')
-const isSavingMemo = ref(false)
 
 // 폴더 가져오기용 ref들
 const showImportFolderModal = ref(false)
@@ -652,7 +249,7 @@ const isImportFolderDisabled = computed(() => {
   return !drive.currentNovel
 })
 
-const dropdownRef = ref(null)
+const novelSelectorRef = ref(null)
 const userMenuRef = ref(null)
 const isCreating = ref(false)  // 새 파일/소설 생성 중 이중 클릭 방지
 const isDeletingId = ref(null) // 삭제 중인 파일 ID
@@ -660,65 +257,35 @@ const isDeletingId = ref(null) // 삭제 중인 파일 ID
 const syncTarget = ref(null)
 const isSyncing = ref(false)
 
-const showSyncAllModal = ref(false)
 const isSyncingAll = ref(false)
-const showPullAllModal = ref(false)
 const isPullingAll = ref(false)
 
-const openFolders = ref({}) // 접었다 펴는 상태 관리용 저장소
+const localUnsyncedFiles = computed(() =>
+  drive.files.filter(f => f.syncStatus === 'local_unsynced')
+)
 
-// 1-depth 폴더 목록 추출 (_Settings 폴더 및 설정집 폴더는 가림)
-// 🛠️ [FIX Bug 2/9] isSetting 폴더가 목차 탭에 노출되던 버그 수정
-const visibleFolders = computed(() => {
-  return drive.files.filter(f => f.isFolder && f.name !== '_Settings' && !f.isSetting)
-})
+const remoteNewerFiles = computed(() =>
+  drive.files.filter(f => f.syncStatus === 'remote_newer')
+)
 
-// 특정 폴더 소속 파일 리스트 반환
-function getFilesByFolder(folderId) {
-  return drive.files.filter(f => !f.isFolder && f.chapterId === folderId && !f.isSetting)
-}
-
-// 챕터 분류가 안된 마크다운 파일 리스트 추출 (단락 없음)
-const uncategorizedFiles = computed(() => {
-  return drive.files.filter(f => !f.isFolder && !f.chapterId && !f.isSetting)
-})
-
-const settingsFiles = computed(() => {
-  return drive.files.filter(f => !f.isFolder && f.isSetting)
-})
-
-const visibleSettingFolders = computed(() => {
-  return drive.files.filter(f => f.isFolder && f.isSetting && f.name !== '_Settings')
-})
-
-function getSettingFilesByFolder(folderId) {
-  return drive.files.filter(f => !f.isFolder && f.isSetting && f.chapterId === folderId)
-}
-
-const uncategorizedSettingsFiles = computed(() => {
-  return drive.files.filter(f => !f.isFolder && f.isSetting && !f.chapterId)
-})
-
-function toggleFolder(folderId) {
-  openFolders.value[folderId] = !openFolders.value[folderId]
-}
-
-const localUnsyncedFiles = computed(() => {
-  return drive.files.filter(f => f.syncStatus === 'local_unsynced')
-})
-
-const remoteNewerFiles = computed(() => {
-  return drive.files.filter(f => f.syncStatus === 'remote_newer')
-})
-
-function confirmSyncAll() {
+async function confirmSyncAll() {
   syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
-  showSyncAllModal.value = true
+  const ok = await confirmStore.show({
+    title: '일괄 클라우드 업로드',
+    message: `현재 로컬에만 저장된 내용 <strong style="color:var(--accent)">${localUnsyncedFiles.value.length}개</strong>의 파일을<br>구글 드라이브에 모두 반영하시겠습니까?`,
+    confirmLabel: '모두 업로드',
+  })
+  if (ok) await doSyncAllLocal()
 }
 
-function confirmPullAll() {
+async function confirmPullAll() {
   syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
-  showPullAllModal.value = true
+  const ok = await confirmStore.show({
+    title: '일괄 클라우드 다운로드',
+    message: `클라우드에 있는 새로운 내용 <strong style="color:var(--accent)">${remoteNewerFiles.value.length}개</strong>의 파일을<br>로컬 기기로 모두 다운로드하시겠습니까?`,
+    confirmLabel: '모두 다운로드',
+  })
+  if (ok) await doPullAllRemote()
 }
 
 async function doSyncAllLocal() {
@@ -737,8 +304,6 @@ async function doSyncAllLocal() {
       const logStore = (await import('../stores/logStore')).useLogStore()
       await logStore.uploadToDrive()
     }
-
-    showSyncAllModal.value = false
   } catch (error) {
     console.error('일괄 업로드 실패:', error)
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
@@ -761,7 +326,6 @@ async function doPullAllRemote() {
       if (pane.leftPane.currentFile?.id === file.id) await pane.leftPane.openFile(file)
       if (pane.rightPane.currentFile?.id === file.id) await pane.rightPane.openFile(file)
     }
-    showPullAllModal.value = false
   } catch (error) {
     console.error('일괄 다운로드 실패:', error)
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
@@ -776,9 +340,6 @@ async function doPullAllRemote() {
 
 // 드롭다운 외부 클릭 시 닫기
 function handleOutsideClick(e) {
-  if (dropdownRef.value && !dropdownRef.value.contains(e.target)) {
-    showNovelDropdown.value = false
-  }
   if (userMenuRef.value && !userMenuRef.value.closest('.sidebar-footer')?.contains(e.target)) {
     showUserMenu.value = false
   }
@@ -797,9 +358,8 @@ const currentIdx = computed(() =>
 
 function displayName(name) { return name.replace(/\.md$/, '') }
 
-async function selectNovel(novel) {
-  console.log('selectNovel', novel)
-  showNovelDropdown.value = false
+// selectNovelForImport: NovelSelector와 동일 로직, 폴더 가져오기 시 소설 선택에 사용
+async function selectNovelForImport(novel) {
   await drive.selectNovel(novel)
   if (pane.leftPane.currentFile && !drive.files.find(f => f.id === pane.leftPane.currentFile.id)) {
     pane.leftPane.currentFile = null
@@ -810,47 +370,6 @@ async function selectNovel(novel) {
     pane.rightPane.content = ''
   }
 }
-
-async function handleFileClick(file) {
-  if (isLocked.value) return
-  if (renamingId.value === file.id) return
-  await pane.openInActive(file)
-  if (pane.isMobile) {
-    pane.isSidebarOpen = false
-  }
-}
-
-async function openFile(file) { await handleFileClick(file) }
-
-// ─── 파일명 인라인 수정 ───
-const renamingId = ref(null)
-const renameDraft = ref('')
-let renameInputRef = null
-
-function startRename(file) {
-  if (isLocked.value) return
-  renamingId.value = file.id
-  renameDraft.value = displayName(file.name)
-  nextTick(() => renameInputRef?.select())
-}
-
-async function commitRename(file) {
-  if (renamingId.value !== file.id) return
-  renamingId.value = null
-  const newName = renameDraft.value.trim()
-  if (!newName || newName === displayName(file.name)) return
-  await drive.renameFile(file.id, newName)
-  // 현재 열린 파일이면 패널의 currentFile.name도 갱신
-  const updatedName = newName.endsWith('.md') ? newName : newName + '.md'
-  if (pane.leftPane.currentFile?.id === file.id) {
-    pane.leftPane.currentFile = { ...pane.leftPane.currentFile, name: updatedName }
-  }
-  if (pane.rightPane.currentFile?.id === file.id) {
-    pane.rightPane.currentFile = { ...pane.rightPane.currentFile, name: updatedName }
-  }
-}
-
-function cancelRename() { renamingId.value = null }
 
 async function refreshAll() {
   console.log('[Sidebar] refreshAll()')
@@ -866,10 +385,10 @@ async function refreshAll() {
 }
 
 async function prevEpisode() {
-  if (currentIdx.value > 0) await openFile(drive.files[currentIdx.value - 1])
+  if (currentIdx.value > 0) await pane.openInActive(drive.files[currentIdx.value - 1])
 }
 async function nextEpisode() {
-  if (currentIdx.value < drive.files.length - 1) await openFile(drive.files[currentIdx.value + 1])
+  if (currentIdx.value < drive.files.length - 1) await pane.openInActive(drive.files[currentIdx.value + 1])
 }
 
 async function createNovel() {
@@ -880,102 +399,11 @@ async function createNovel() {
     newNovelName.value = ''
     showNewNovelModal.value = false
     const created = drive.novels.find(n => n.id === novel.id)
-    if (created) await selectNovel(created)
+    if (created) await selectNovelForImport(created)
   } catch (error) {
     console.error('Error creating novel:', error)
   } finally {
     drive.isLoading = false
-  }
-}
-
-const newItemsType = ref('file') // 'file' | 'folder'
-const selectedFolderId = ref(null)
-
-async function createFile() {
-  if (!newFileName.value.trim() || isCreating.value) return
-  isCreating.value = true
-  try {
-    let folderInfo = null
-    // 선택된 챕터가 있다면 메타데이터용 정보 추출
-    if (newItemsType.value === 'file' && selectedFolderId.value) {
-      folderInfo = visibleFolders.value.find(f => f.id === selectedFolderId.value)
-    }
-
-    const file = await drive.createFile(newFileName.value.trim(), {
-      isFolder: newItemsType.value === 'folder',
-      chapterId: newItemsType.value === 'folder' ? null : selectedFolderId.value,
-      chapterName: folderInfo ? folderInfo.name : null
-    })
-
-    // 만약 폴더를 만들었다면, 바로 열어주는 센스
-    if (file && file.isFolder) {
-      openFolders.value[file.id] = true
-    }
-
-    newFileName.value = ''
-    showNewFileModal.value = false
-
-    // 일반 파일이면 열어줌
-    if (!file.isFolder) {
-      const created = drive.files.find(f => f.id === file.id)
-      if (created) await openFile(created)
-    }
-  } finally {
-    isCreating.value = false
-  }
-}
-
-async function createSettingFile() {
-  if (!newSettingName.value.trim() || isCreating.value) return
-  isCreating.value = true
-  try {
-    const isFolder = newSettingType.value === 'folder'
-    const file = await drive.createFile(newSettingName.value.trim(), {
-      isSetting: true,
-      isFolder: isFolder,
-      chapterId: isFolder ? null : selectedSettingFolderId.value
-    })
-    newSettingName.value = ''
-    showNewSettingModal.value = false
-
-    if (isFolder) {
-      openFolders.value[file.id] = true
-    } else {
-      const created = drive.files.find(f => f.id === file.id)
-      if (created) await openFile(created)
-    }
-  } finally {
-    isCreating.value = false
-  }
-}
-
-async function saveQuickMemo() {
-  const content = quickMemoDraft.value.trim()
-  if (!content || isSavingMemo.value) return
-  isSavingMemo.value = true
-  try {
-    const now = new Date()
-    // 타임스탬프 기반 고유 파일명 생성
-    const timestamp = now.toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19)
-    const memoFileName = `.memo_${timestamp}.json`
-
-    const file = await drive.createFile(memoFileName, {
-      isSetting: true
-    })
-
-    const localStore = (await import('../stores/local')).useLocalStore()
-    file.content = content
-    await localStore.saveFileLocal(file)
-
-    quickMemoDraft.value = ''
-
-    // 알림
-    alertStore.showAlert('퀵 메모가 저장되었습니다.', '성공')
-  } catch (error) {
-    console.error('메모 저장 실패:', error)
-    alertStore.showAlert('메모 저장에 실패했습니다.', '오류')
-  } finally {
-    isSavingMemo.value = false
   }
 }
 
@@ -1059,60 +487,110 @@ async function proceedFolderImport() {
   }
 }
 
-function confirmDelete(file) { deleteTarget.value = file }
-async function doDelete() {
-  const target = deleteTarget.value
-  if (!target || isDeletingId.value) return
-  isDeletingId.value = target.id
+async function confirmDelete(file) {
+  if (!file.id.startsWith('local_') && !auth.isLoggedIn) {
+    alertStore.showAlert('클라우드에 동기화된 파일은 로그인 상태에서만 삭제할 수 있습니다.', '오프라인 삭제 불가')
+    return
+  }
+
+  const isFolder = file.isFolder
+  let message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를)<br>삭제하면 Google Drive에서도 제거됩니다. 계속할까요?`
+  if (isFolder) {
+    message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 삭제됩니다.</span><br>정말 삭제하시겠습니까?`
+  }
+
+  const ok = await confirmStore.show({
+    title: isFolder ? '폴더 삭제' : '파일 삭제',
+    message: message,
+    confirmLabel: '삭제',
+    danger: true,
+  })
+  if (!ok) return
+  if (isDeletingId.value) return
+  isDeletingId.value = file.id
   try {
-    await drive.deleteFile(target.id)
-    // 삭제된 파일이 현재 열린 파일이면 패널 상태 초기화
-    if (pane.leftPane.currentFile?.id === target.id) {
+    if (isFolder) {
+      // 해당 폴더 내의 하위 파일들도 일괄 삭제
+      const subFiles = drive.files.filter(f => f.chapterId === file.id)
+      for (const sf of subFiles) {
+        try {
+          await drive.deleteFile(sf.id)
+        } catch (e) {
+          console.error('하위 파일 삭제 실패', e)
+        }
+        if (pane.leftPane.currentFile?.id === sf.id) {
+          pane.leftPane.currentFile = null
+          pane.leftPane.content = ''
+        }
+        if (pane.rightPane.currentFile?.id === sf.id) {
+          pane.rightPane.currentFile = null
+          pane.rightPane.content = ''
+        }
+      }
+    }
+
+    // 타겟(폴더/파일) 객체 삭제
+    await drive.deleteFile(file.id)
+
+    if (pane.leftPane.currentFile?.id === file.id) {
       pane.leftPane.currentFile = null
       pane.leftPane.content = ''
     }
-    if (pane.rightPane.currentFile?.id === target.id) {
+    if (pane.rightPane.currentFile?.id === file.id) {
       pane.rightPane.currentFile = null
       pane.rightPane.content = ''
     }
+  } catch (error) {
+    console.error('삭제 오류:', error)
+    alertStore.showAlert(error.message || '파일/폴더 삭제 중 오류가 발생했습니다.', '오류')
   } finally {
     isDeletingId.value = null
-    deleteTarget.value = null
   }
 }
 
-function confirmDeleteNovel(novel) { deleteNovelTarget.value = novel }
-async function doDeleteNovel() {
-  await drive.deleteNovel(deleteNovelTarget.value.id)
-  // 열린 파일 패널 상태 초기화
-  pane.leftPane.currentFile = null
-  pane.leftPane.content = ''
-  pane.rightPane.currentFile = null
-  pane.rightPane.content = ''
+async function confirmDeleteNovel(novel) {
+  if (!novel.id.startsWith('local_') && !auth.isLoggedIn) {
+    alertStore.showAlert('클라우드에 동기화된 소설은 로그인 상태에서만 삭제할 수 있습니다.<br>오프라인 소설만 기기에서 삭제 가능합니다.', '오프라인 삭제 불가')
+    return
+  }
 
-  deleteNovelTarget.value = null
-
-  // 남은 소설로 자동 전환
-  if (drive.novels.length > 0) await selectNovel(drive.novels[0])
+  const ok = await confirmStore.show({
+    title: '⚠️ 소설 삭제',
+    message: `<strong style="color:var(--text-primary)">${novel.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 화 파일이 삭제됩니다.</span><br>정말 삭제하시겠습니까?`,
+    confirmLabel: '완전 삭제',
+    danger: true,
+  })
+  if (!ok) return
+  if (isDeletingId.value) return
+  isDeletingId.value = novel.id
+  try {
+    await drive.deleteNovel(novel.id)
+    if (pane.leftPane.currentFile || pane.rightPane.currentFile) {
+      pane.leftPane.currentFile = null
+      pane.leftPane.content = ''
+      pane.rightPane.currentFile = null
+      pane.rightPane.content = ''
+    }
+    if (drive.novels.length > 0) await selectNovel(drive.novels[0])
+  } catch (error) {
+    console.error('소설 삭제 오류:', error)
+    alertStore.showAlert(error.message || '소설 삭제 중 오류가 발생했습니다.', '오류')
+  } finally {
+    isDeletingId.value = null
+  }
 }
 
-function doLogout() {
-  showLogoutModal.value = false
-  auth.logout()
-}
-
-// ─── 동기화 UI 로직 ───
-function getSyncIcon(status) {
-  if (status === 'local_unsynced') return '☁️⬆️' // Push 필요
-  if (status === 'remote_newer') return '☁️⬇️' // Pull 필요
-  if (status === 'conflict') return '⚠️' // 충돌
-  return ''
-}
-function getSyncTitle(status) {
-  if (status === 'local_unsynced') return '클라우드로 업로드 대기중'
-  if (status === 'remote_newer') return '클라우드에 새 버전 있음'
-  if (status === 'conflict') return '충돌 발생! (양쪽 모두 수정됨)'
-  return '동기화됨'
+async function handleLogout() {
+  const ok = await confirmStore.show({
+    title: '로그아웃',
+    message: '정말 이 기기에서 계정을 <strong>영구 삭제</strong>하시겠습니까?<br><span style="font-size:12px;color:var(--danger)">주의: 모든 오프라인 로컈 데이터가 즉시 삭제됩니다!</span>',
+    confirmLabel: '로그아웃',
+    danger: true,
+  })
+  if (ok) {
+    showUserMenu.value = false
+    auth.logout()
+  }
 }
 
 const syncModalTitle = computed(() => {
@@ -1192,6 +670,18 @@ async function doSyncAction(mode) {
     syncTarget.value = null
   }
 }
+
+async function selectNovel(novel) {
+  await drive.selectNovel(novel)
+  if (pane.leftPane.currentFile && !drive.files.find(f => f.id === pane.leftPane.currentFile.id)) {
+    pane.leftPane.currentFile = null
+    pane.leftPane.content = ''
+  }
+  if (pane.rightPane.currentFile && !drive.files.find(f => f.id === pane.rightPane.currentFile.id)) {
+    pane.rightPane.currentFile = null
+    pane.rightPane.content = ''
+  }
+}
 </script>
 
 <style scoped>
@@ -1214,14 +704,10 @@ async function doSyncAction(mode) {
   min-width: 50px;
 }
 
-.sidebar.is-thin .novel-selector,
-.sidebar.is-thin .sidebar-files,
-.sidebar.is-thin .sidebar-nav,
-.sidebar.is-thin .chapter-header,
 .sidebar.is-thin .sidebar-footer,
 .sidebar.is-thin .error-banner,
-.sidebar.is-thin .sidebar-empty-novels,
-.sidebar.is-thin .sync-banner {
+.sidebar.is-thin .sync-banner,
+.sidebar.is-thin .sidebar-tabs {
   display: none;
 }
 
@@ -1275,10 +761,7 @@ async function doSyncAction(mode) {
   pointer-events: none;
 }
 
-.sidebar.is-loading .novel-selector,
-.sidebar.is-loading .sidebar-files,
-.sidebar.is-loading .sidebar-nav,
-.sidebar.is-loading .chapter-header button {
+.sidebar.is-loading button {
   pointer-events: none;
   opacity: 0.6;
 }
@@ -1308,6 +791,7 @@ async function doSyncAction(mode) {
   font-size: 15px;
 }
 
+/* ─── 소설 선택 드롭다운 ─── */
 .radio-label {
   display: flex;
   align-items: center;
@@ -1329,6 +813,7 @@ async function doSyncAction(mode) {
   cursor: not-allowed;
 }
 
+/* ─── 하단 유저 바 ─── */
 .sidebar-user {
   display: flex;
   align-items: center;
@@ -1353,136 +838,6 @@ async function doSyncAction(mode) {
   white-space: nowrap;
 }
 
-/* ─── 소설 선택 드롭다운 ─── */
-.novel-selector {
-  position: relative;
-  border-bottom: 1px solid var(--border-soft);
-  flex-shrink: 0;
-}
-
-.novel-selector-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px 4px 0;
-}
-
-.novel-dropdown {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  cursor: pointer;
-  transition: background var(--transition);
-  border-radius: var(--radius-sm);
-}
-
-.novel-dropdown:hover {
-  background: var(--bg-hover);
-}
-
-.novel-current-icon {
-  font-size: 14px;
-}
-
-.novel-current-name {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent-soft);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.novel-arrow {
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.novel-delete-btn {
-  color: var(--danger);
-  opacity: 0.5;
-  font-size: 11px;
-}
-
-.novel-delete-btn:hover {
-  opacity: 1;
-}
-
-.novel-dropdown-list {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  z-index: 100;
-  box-shadow: var(--shadow);
-  max-height: 200px;
-  overflow-y: auto;
-  animation: slideUp 0.15s ease;
-}
-
-.novel-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background var(--transition);
-  color: var(--text-secondary);
-}
-
-.novel-option:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.novel-option.active {
-  color: var(--accent-soft);
-  font-weight: 600;
-}
-
-.novel-check {
-  margin-left: auto;
-  color: var(--success);
-}
-
-.sidebar-empty-novels {
-  padding: 24px 16px;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-/* ─── 화 목록 헤더 ─── */
-.chapter-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border-soft);
-  flex-shrink: 0;
-}
-
-.chapter-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.chapter-actions {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-}
-
 .sync-banner {
   display: flex;
   gap: 6px;
@@ -1500,160 +855,6 @@ async function doSyncAction(mode) {
   padding: 5px 10px;
   border-radius: 4px;
   white-space: nowrap;
-}
-
-.split-active {
-  color: var(--accent) !important;
-}
-
-@media (max-width: 768px) {
-  .split-pane-btn {
-    display: none !important;
-  }
-}
-
-.sidebar-files {
-  font-size: calc(14px * var(--font-size-ratio) / 100);
-  font-family: var(--font-family-prose);
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 0;
-}
-
-.sidebar-loading,
-.sidebar-empty {
-  padding: 24px 16px;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 1em;
-  line-height: 1.8;
-}
-
-.file-item {
-  display: flex;
-  align-items: center;
-  gap: 0.3em;
-  padding: 0.3em 1em;
-  cursor: pointer;
-  transition: background var(--transition);
-  position: relative;
-}
-
-.file-item:hover {
-  background: var(--bg-hover);
-}
-
-.file-item.active {
-  background: var(--accent-glow);
-  border-right: 2px solid var(--accent);
-}
-
-.file-episode {
-  font-size: 0.85em;
-  color: var(--accent-soft);
-  font-weight: 600;
-  min-width: 28px;
-}
-
-.file-name {
-  flex: 1;
-  font-size: 1em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-item.active .file-name {
-  font-weight: 500;
-}
-
-.file-delete {
-  opacity: 0;
-  font-size: 11px;
-  color: var(--danger);
-  transition: opacity var(--transition);
-}
-
-.file-item:hover .file-delete {
-  opacity: 0.7;
-}
-
-.file-delete:hover {
-  opacity: 1 !important;
-}
-
-.file-rename {
-  opacity: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-  transition: opacity var(--transition);
-}
-
-.file-item:hover .file-rename {
-  opacity: 0.6;
-}
-
-.file-rename:hover {
-  opacity: 1 !important;
-  color: var(--accent-soft);
-}
-
-.file-rename-input {
-  flex: 1;
-  background: var(--bg-base);
-  border: 1px solid var(--accent);
-  border-radius: 3px;
-  color: var(--text-primary);
-  font-size: 1em;
-  padding: 1px 5px;
-  outline: none;
-  min-width: 0;
-  font-family: inherit;
-}
-
-.sync-badge {
-  font-size: 12px;
-  margin-left: 4px;
-  margin-right: 4px;
-  padding: 2px;
-  border-radius: 4px;
-  cursor: pointer;
-  background: var(--bg-base);
-  opacity: 0.8;
-  transition: opacity 0.2s;
-  flex-shrink: 0;
-}
-
-.sync-badge:hover {
-  opacity: 1;
-  background: var(--bg-hover);
-}
-
-.status-local_unsynced {
-  color: #fbc02d;
-}
-
-.status-remote_newer {
-  color: #29b6f6;
-}
-
-.status-conflict {
-  color: #f44336;
-}
-
-.sidebar-nav {
-  display: flex;
-  padding: 10px;
-  gap: 6px;
-  border-top: 1px solid var(--border-soft);
-  flex-shrink: 0;
-}
-
-.nav-btn {
-  flex: 1;
-  justify-content: center;
-  padding: 8px 4px;
-  font-size: 12px;
 }
 
 /* ─── 하단 유저 바 ─── */
@@ -1798,80 +999,6 @@ async function doSyncAction(mode) {
   width: 100%;
 }
 
-/* ─── 폴더 아코디언 관련 ─── */
-.folder-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  cursor: pointer;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-soft);
-  transition: background var(--transition);
-  user-select: none;
-}
-
-.folder-header:hover {
-  background: var(--bg-hover);
-}
-
-.folder-icon {
-  font-size: 14px;
-}
-
-.folder-name {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.folder-count {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.folder-chevron {
-  font-size: 10px;
-  color: var(--text-muted);
-  width: 12px;
-  text-align: center;
-}
-
-.folder-content {
-  background: rgba(0, 0, 0, 0.02);
-  border-bottom: 1px solid var(--border-soft);
-}
-
-html[data-theme="dark"] .folder-content {
-  background: rgba(255, 255, 255, 0.015);
-}
-
-.folder-empty {
-  padding: 10px 14px 10px 34px;
-  font-size: 12px;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
-.file-indented {
-  padding-left: 32px !important;
-}
-
-.root-header {
-  margin-top: 4px;
-  border-top: 1px dashed var(--border-soft);
-  background: transparent;
-}
-
-.root-header .folder-name {
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
 /* ─── 탭 네비게이션 ─── */
 .sidebar-tabs {
   display: flex;
@@ -1905,20 +1032,6 @@ html[data-theme="dark"] .folder-content {
 }
 
 /* ─── 퀵 메모 패널 ─── */
-.quick-memo-panel {
-  padding: 12px;
-  border-top: 1px solid var(--border-soft);
-  background: var(--bg-surface);
-  flex-shrink: 0;
-}
-
-.quick-memo-header {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
-
 .quick-memo-input {
   width: 100%;
   height: 80px;
