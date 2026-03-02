@@ -129,7 +129,10 @@ export function useEditorPane(defaults = {}) {
                 newStatus = 'conflict' // 외부 변경분을 무시하고 덮어씀 -> 충돌 상태 고정
             }
 
+            // 🛠️ [FIX] 기존 레코드와 병합하여 novelId, chapterId, isSetting 등 메타데이터 보존
+            const base = existing || {}
             const updatedFile = {
+                ...base,                          // 기존 메타데이터 전부 보존
                 id: state.currentFile.id,
                 name: state.currentFile.name,
                 content: md,
@@ -137,7 +140,16 @@ export function useEditorPane(defaults = {}) {
                 syncStatus: newStatus
             }
 
+            // 🔍 [진단] 저장 전 객체 필드 확인
+            console.log(`[saveFile] 저장할 객체 필드:`, Object.keys(updatedFile), `| novelId=${updatedFile.novelId || '❌없음'}, isSetting=${updatedFile.isSetting || '❌없음'}`)
+
             await localStore.saveFileLocal(updatedFile)
+
+            // 🔍 [진단] 저장 직후 DB에서 다시 읽어서 novelId 확인
+            const verifyAfterSave = await localStore.getFileLocal(state.currentFile.id)
+            if (verifyAfterSave) {
+                console.log(`[saveFile] DB 재확인: novelId=${verifyAfterSave.novelId || '❌없음'}, isSetting=${verifyAfterSave.isSetting}, chapterId=${verifyAfterSave.chapterId || 'null'}`)
+            }
 
             // 사이드바 목록(드라이브 스토어) 즉각 반영을 위해 파일 상태 갱신
             const driveStore = useDriveStore()
@@ -156,6 +168,10 @@ export function useEditorPane(defaults = {}) {
             state.isDirty = false
             state.saveStatus = 'saved'
             state.lastSaved = new Date()
+
+            // 🔍 [진단] 저장 완료 후 파일 트리 덤프
+            const driveStoreForDump = useDriveStore()
+            await driveStoreForDump._dumpLocalFileTree('파일저장')
         } catch (e) {
             console.error('로컬 DB 저장 실패', e)
             state.saveStatus = 'error'

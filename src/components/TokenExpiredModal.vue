@@ -23,11 +23,16 @@
 
 <script setup>
 import { useAuthStore } from '../stores/auth'
+import { useSyncQueueStore } from '../stores/syncQueue'
 
 const auth = useAuthStore()
 
 function handleKeepOffline() {
   console.log('handleKeepOffline')
+  // 🛠️ [FIX Bug 1] 오프라인 전환 시 백그라운드 큐도 완전 정지하여 401 무한 루프 방지
+  const syncQueue = useSyncQueueStore()
+  syncQueue.queue = []
+  syncQueue.isSyncing = false
   // 모달을 닫고 오프라인 모드로 진입하기 위해 isExpired 플래그를 닫음
   auth.isExpired = false
 }

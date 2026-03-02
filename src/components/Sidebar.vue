@@ -73,6 +73,19 @@
       </button>
     </div>
 
+    <!-- 🔄 동기화 배너 (탭 위에 항상 표시) -->
+    <div class="sync-banner"
+      v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
+      <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
+        title="모든 로컬 변경사항을 구글 드라이브에 업로드합니다">
+        ☁️⬆️ {{ localUnsyncedFiles.length }}개 업로드 대기
+      </button>
+      <button v-if="remoteNewerFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmPullAll"
+        title="모든 구글 드라이브의 새 내용을 다운로드합니다" style="background-color: var(--accent-glow); border-color: transparent;">
+        ☁️⬇️ {{ remoteNewerFiles.length }}개 다운로드 대기
+      </button>
+    </div>
+
     <!-- 🌟 최상단 탭 네비게이션 (소설 선택 시에만 보임) -->
     <div class="sidebar-tabs" v-if="drive.currentNovel">
       <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'chapters' }"
@@ -89,15 +102,6 @@
       <div class="chapter-header">
         <span class="chapter-label">화 목록</span>
         <div class="chapter-actions">
-          <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
-            title="모든 로컬 변경사항을 구글 드라이브에 업로드합니다">
-            ☁️⬆️({{ localUnsyncedFiles.length }})
-          </button>
-          <button v-if="remoteNewerFiles.length > 0" class="btn btn-secondary sync-all-btn" @click="confirmPullAll"
-            title="모든 구글 드라이브의 새 내용을 다운로드합니다"
-            style="background-color: var(--accent-glow); margin-right: 4px; border-color: transparent;">
-            ☁️⬇️({{ remoteNewerFiles.length }})
-          </button>
           <button class="btn-icon" @click="showNewFileModal = true" title="새 화/폴더 추가">＋</button>
           <button class="btn-icon split-pane-btn" @click="pane.toggleSplit()"
             :title="pane.splitEnabled ? '분할창 끄기' : '분할창 켜기'" :class="{ 'split-active': pane.splitEnabled }">⊞</button>
@@ -142,8 +146,10 @@
                 @blur="commitRename(file)" />
               <span v-else class="file-name">{{ displayName(file.name) }}</span>
 
-              <!-- 동기화 상태 뱃지 (local_unsynced는 숨기고 수신/충돌만 표시) -->
-              <span v-if="auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict')"
+              <!-- 동기화 상태 뱃지 -->
+              <!-- 🛠️ [FIX Bug 5] local_unsynced 뱃지도 표시하여 잠금 후에도 미동기화 상태 확인 가능 -->
+              <span
+                v-if="file.syncStatus === 'local_unsynced' || (auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict'))"
                 class="sync-badge" :class="'status-' + file.syncStatus" @click.stop="handleSyncAction(file)"
                 :title="getSyncTitle(file.syncStatus)">
                 {{ getSyncIcon(file.syncStatus) }}
@@ -169,7 +175,9 @@
             @blur="commitRename(file)" />
           <span v-else class="file-name">{{ displayName(file.name) }}</span>
 
-          <span v-if="auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict')"
+          <!-- 🛠️ [FIX Bug 5] 루트 파일에도 local_unsynced 뱃지 표시 -->
+          <span
+            v-if="file.syncStatus === 'local_unsynced' || (auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict'))"
             class="sync-badge" :class="'status-' + file.syncStatus" @click.stop="handleSyncAction(file)"
             :title="getSyncTitle(file.syncStatus)">
             {{ getSyncIcon(file.syncStatus) }}
@@ -282,7 +290,7 @@
             <span>🔄</span> 잠금 및 계정 전환
           </button>
           <button class="user-menu-item danger" @click="showLogoutModal = true; showUserMenu = false">
-            <span>⏻</span> 기기에서 계정 지우기
+            <span>⏻</span> 로그아웃
           </button>
         </div>
         <div class="user-bottom" @click="showUserMenu = !showUserMenu" ref="userMenuRef">
@@ -662,9 +670,10 @@ const isPullingAll = ref(false)
 
 const openFolders = ref({}) // 접었다 펴는 상태 관리용 저장소
 
-// 1-depth 폴더 목록 추출 (_Settings 폴더는 가림)
+// 1-depth 폴더 목록 추출 (_Settings 폴더 및 설정집 폴더는 가림)
+// 🛠️ [FIX Bug 2/9] isSetting 폴더가 목차 탭에 노출되던 버그 수정
 const visibleFolders = computed(() => {
-  return drive.files.filter(f => f.isFolder && f.name !== '_Settings')
+  return drive.files.filter(f => f.isFolder && f.name !== '_Settings' && !f.isSetting)
 })
 
 // 특정 폴더 소속 파일 리스트 반환
@@ -706,10 +715,12 @@ const remoteNewerFiles = computed(() => {
 })
 
 function confirmSyncAll() {
+  syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
   showSyncAllModal.value = true
 }
 
 function confirmPullAll() {
+  syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
   showPullAllModal.value = true
 }
 
@@ -717,7 +728,9 @@ async function doSyncAllLocal() {
   if (isSyncingAll.value) return
   isSyncingAll.value = true
   try {
+    // 🛠️ [FIX Bug 6/7] 폴더를 파일보다 먼저 push하여 chapterId 참조 오류 방지
     const filesToSync = [...localUnsyncedFiles.value]
+      .sort((a, b) => (a.isFolder ? -1 : 1) - (b.isFolder ? -1 : 1))
     for (const file of filesToSync) {
       await drive.pushFile(file, true) // 일괄 동기화 중에는 개별 로그 업로드 생략
     }
@@ -1210,7 +1223,8 @@ async function doSyncAction(mode) {
 .sidebar.is-thin .chapter-header,
 .sidebar.is-thin .sidebar-footer,
 .sidebar.is-thin .error-banner,
-.sidebar.is-thin .sidebar-empty-novels {
+.sidebar.is-thin .sidebar-empty-novels,
+.sidebar.is-thin .sync-banner {
   display: none;
 }
 
@@ -1472,11 +1486,22 @@ async function doSyncAction(mode) {
   align-items: center;
 }
 
+.sync-banner {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.sync-banner .sync-all-btn {
+  flex: 1;
+}
+
 .sync-all-btn {
   font-size: 11px;
-  padding: 3px 8px;
+  padding: 5px 10px;
   border-radius: 4px;
-  margin-right: 4px;
   white-space: nowrap;
 }
 

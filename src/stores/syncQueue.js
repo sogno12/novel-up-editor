@@ -33,6 +33,15 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     async function processQueue() {
         if (queue.value.length === 0 || activeUploads >= concurrencyLimit) return
 
+        // 🛠️ [FIX Bug 1] 토큰 만료/오프라인 상태에서 큐가 돌아가는 것을 차단
+        const { useAuthStore } = await import('./auth')
+        const auth = useAuthStore()
+        if (!auth.isLoggedIn || auth.isExpired) {
+            console.warn('[SyncQueue] 오프라인/만료 상태. 큐 실행을 건너뜁니다.')
+            isSyncing.value = false
+            return
+        }
+
         isSyncing.value = true
         const driveStore = useDriveStore()
 

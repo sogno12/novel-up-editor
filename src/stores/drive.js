@@ -149,12 +149,73 @@ export const useDriveStore = defineStore('drive', () => {
         }
     }
 
+    // 🔍 [진단 로깅] IndexedDB 파일 트리 덤프
+    async function _dumpLocalFileTree(triggerLabel) {
+        const localStore = useLocalStore()
+        const novelId = currentNovel.value?.id
+        if (!novelId) { console.log(`[📂 DUMP:${triggerLabel}] currentNovel 없음`); return }
+
+        const allFiles = await localStore.getAllFilesLocal()
+        const novelFiles = allFiles.filter(f => f.novelId === novelId)
+        const orphans = allFiles.filter(f => !f.novelId)
+
+        // 폴더 추출
+        const folders = novelFiles.filter(f => f.isFolder)
+        const nonFolderFiles = novelFiles.filter(f => !f.isFolder)
+
+        console.group(`📂 [DUMP:${triggerLabel}] 소설="${currentNovel.value.name}" (${novelId.slice(0, 12)}...) | DB전체=${allFiles.length}개, 이 소설=${novelFiles.length}개, orphan(novelId없음)=${orphans.length}개`)
+
+        for (const folder of folders) {
+            const children = nonFolderFiles.filter(f => f.chapterId === folder.id)
+            const tag = folder.isSetting ? '⚙️' : '📁'
+            console.log(`  ${tag} ${folder.name} (id=${folder.id.slice(0, 20)}, isSetting=${folder.isSetting || false})`)
+            for (const child of children) {
+                console.log(`    📄 ${child.name} (id=${child.id.slice(0, 20)}, novelId=${child.novelId ? 'O' : '❌없음'}, isSetting=${child.isSetting || false})`)
+            }
+        }
+
+        // 폴더에 속하지 않은 파일
+        const rootFiles = nonFolderFiles.filter(f => !f.chapterId)
+        if (rootFiles.length > 0) {
+            console.log(`  📁 (루트, 폴더없음)`)
+            for (const f of rootFiles) {
+                console.log(`    📄 ${f.name} (id=${f.id.slice(0, 20)}, novelId=${f.novelId ? 'O' : '❌없음'}, isSetting=${f.isSetting || false})`)
+            }
+        }
+
+        // orphan 파일 (novelId가 없는 항목)
+        if (orphans.length > 0) {
+            console.warn(`  ⚠️ orphan(novelId 없음): ${orphans.length}개`)
+            for (const o of orphans) {
+                console.warn(`    ❌ ${o.name || '(이름없음)'} (id=${(o.id || '?').toString().slice(0, 20)}, isFolder=${o.isFolder || false})`)
+            }
+        }
+
+        console.groupEnd()
+    }
+
+    // 🧹 [임시] orphan 파일 일괄 삭제 (novelId가 없는 파일 제거)
+    async function _cleanupOrphans() {
+        const localStore = useLocalStore()
+        const allFiles = await localStore.getAllFilesLocal()
+        const orphans = allFiles.filter(f => !f.novelId)
+        if (orphans.length === 0) return
+        console.warn(`🧹 [CLEANUP] orphan ${orphans.length}개 삭제 시작...`)
+        for (const o of orphans) {
+            console.warn(`  🗑️ ${o.name || '(이름없음)'} (id=${(o.id || '?').toString().slice(0, 25)})`)
+            await localStore.deleteFileLocal(o.id)
+        }
+        console.warn(`🧹 [CLEANUP] orphan ${orphans.length}개 삭제 완료`)
+    }
+
     async function selectNovel(novel) {
         currentNovel.value = { ...novel }
         files.value = []
         await listFiles(novel.id)
         const localStore = useLocalStore()
         await localStore.saveNovelsLocal(novels.value) // 혹시 모를 로컬DB 메타 동기화
+        await _cleanupOrphans()  // 🧹 orphan 정리
+        await _dumpLocalFileTree('소설이동')
     }
 
     // [초고속 로딩 지원] 오프라인 퍼스트 화 목록 로딩 및 메타데이터 대조
@@ -179,6 +240,12 @@ export const useDriveStore = defineStore('drive', () => {
             files.value = uiFiles
 
             if (!auth.isLoggedIn || auth.isExpired) {
+                // 🔍 [DEBUG] 오프라인 모드 시 파일 현황
+                const settingsCount = uiFiles.filter(f => f.isSetting).length
+                console.log(`[listFiles OFFLINE] novelId=${id}, total=${uiFiles.length}, settings=${settingsCount}`)
+                if (settingsCount > 0) {
+                    console.log(`  설정파일 목록:`, uiFiles.filter(f => f.isSetting).map(f => `${f.name}(id=${f.id.slice(0, 12)},folder=${f.isFolder},chId=${(f.chapterId || 'none').toString().slice(0, 12)})`))
+                }
                 return
             }
 
@@ -190,6 +257,9 @@ export const useDriveStore = defineStore('drive', () => {
 
             const cloudFolders = cloudItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
             let cloudFiles = cloudItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')
+
+            // 🔍 [진단] 1단계: 소설 직속 폴더/파일
+            console.log(`[listFiles ONLINE] 1단계 소설직속: folders=${cloudFolders.map(f => f.name).join(',')} | files=${cloudFiles.map(f => f.name).join(',')}`)
 
             let allFolders = [...cloudFolders]
 
@@ -203,6 +273,9 @@ export const useDriveStore = defineStore('drive', () => {
                 const subFolders = subItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
                 const subFiles = subItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')
 
+                // 🔍 [진단] 2단계: 하위 항목
+                console.log(`[listFiles ONLINE] 2단계 하위: subFolders=${subFolders.map(f => `${f.name}(parent=${f.parents?.[0]?.slice(0, 10)})`).join(',')} | subFiles=${subFiles.map(f => `${f.name}(parent=${f.parents?.[0]?.slice(0, 10)})`).join(',')}`)
+
                 for (const subFile of subFiles) {
                     const parentFolderId = subFile.parents ? subFile.parents[0] : null
                     if (parentFolderId) {
@@ -214,6 +287,8 @@ export const useDriveStore = defineStore('drive', () => {
                                 subFile.isSetting = true
                             }
                         }
+                        // 🔍 [진단] 파일-부모 매칭
+                        console.log(`  [2단계] 파일 "${subFile.name}" → 부모폴더="${folderInfo?.name || '미발견'}" → isSetting=${subFile.isSetting || false}`)
                     }
                 }
                 cloudFiles = [...cloudFiles, ...subFiles]
@@ -225,6 +300,8 @@ export const useDriveStore = defineStore('drive', () => {
                         if (folderInfo && folderInfo.name === '_Settings') {
                             subFold.isSetting = true
                         }
+                        // 🔍 [진단] 폴더-부모 매칭
+                        console.log(`  [2단계] 폴더 "${subFold.name}" → 부모폴더="${folderInfo?.name || '미발견'}" → isSetting=${subFold.isSetting || false}`)
                     }
                 }
                 allFolders = [...allFolders, ...subFolders]
@@ -246,11 +323,18 @@ export const useDriveStore = defineStore('drive', () => {
                                 ssf.chapterName = folderInfo.name
                                 ssf.isSetting = true
                             }
+                            // 🔍 [진단] 3단계 파일-부모 매칭
+                            console.log(`  [3단계] 파일 "${ssf.name}" → 부모폴더="${folderInfo?.name || '미발견'}" → isSetting=${ssf.isSetting || false}`)
                         }
                     }
                     cloudFiles = [...cloudFiles, ...subSubFiles]
                 }
             }
+
+            // 🔍 [진단] 최종 isSetting 현황
+            const settingFiles = cloudFiles.filter(f => f.isSetting)
+            const settingFolders = allFolders.filter(f => f.isSetting)
+            console.log(`[listFiles ONLINE] 최종: cloudFiles=${cloudFiles.length}개(설정=${settingFiles.length}), allFolders=${allFolders.length}개(설정=${settingFolders.length})`)
 
             // 다시 이름순 정렬
             cloudFiles.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
@@ -328,9 +412,24 @@ export const useDriveStore = defineStore('drive', () => {
             }
 
             // 로컬에는 존재하지만 구글 드라이브에는 (아직) 없는 모든 파일/폴더 유지
-            const offlineCreatedFiles = allLocalFiles.filter(f => f.novelId === id && !cloudFiles.find(c => c.id === f.id && !f.isFolder) && !cloudFolders.find(c => c.id === f.id && f.isFolder))
+            // 🛠️ [FIX] 기존 필터가 cloudFolders(top-level만)만 검사하여 서브폴더가 중복/유실되던 버그 수정
+            const mergedIds = new Set([...updatedUiFiles.map(f => f.id), ...updatedFolders.map(f => f.id)])
+            const offlineCreatedFiles = allLocalFiles.filter(f => f.novelId === id && !mergedIds.has(f.id))
+
+            // 🔍 [DEBUG] 파일 병합 과정 추적 로깅
+            const settingsInLocal = allLocalFiles.filter(f => f.novelId === id && f.isSetting)
+            const settingsInUpdated = updatedUiFiles.filter(f => f.isSetting)
+            const settingsInOffline = offlineCreatedFiles.filter(f => f.isSetting)
+            console.log(`[listFiles DEBUG] novelId=${id}`)
+            console.log(`  전체 로컬파일(이 소설): ${allLocalFiles.filter(f => f.novelId === id).length}개`)
+            console.log(`  설정파일(로컬): ${settingsInLocal.length}개 →`, settingsInLocal.map(f => `${f.name}(${f.id.slice(0, 8)}...,folder=${f.isFolder},chId=${f.chapterId?.slice(0, 8)})`))
+            console.log(`  updatedUiFiles: ${updatedUiFiles.length}개, updatedFolders: ${updatedFolders.length}개`)
+            console.log(`  설정파일(cloud매칭): ${settingsInUpdated.length}개`)
+            console.log(`  설정파일(offline잔존): ${settingsInOffline.length}개 →`, settingsInOffline.map(f => `${f.name}(${f.id.slice(0, 8)}...)`))
+            console.log(`  mergedIds 크기: ${mergedIds.size}개`)
 
             files.value = [...updatedUiFiles, ...updatedFolders, ...offlineCreatedFiles].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+            console.log(`  최종 files.value: ${files.value.length}개 (설정: ${files.value.filter(f => f.isSetting).length}개)`)
 
         } catch (e) {
             console.warn('[Drive] listFiles exception (Network issue / Offline mode):', e)
@@ -480,7 +579,23 @@ export const useDriveStore = defineStore('drive', () => {
         }
 
         await localStore.saveFileLocal(newRecord)
+        console.log(`[createFile] 저장완료: name=${newRecord.name}, id=${newRecord.id}, novelId=${newRecord.novelId}, isSetting=${newRecord.isSetting}, chapterId=${newRecord.chapterId}`)
+
+        // 🔍 [DEBUG] 저장 직후 확인
+        const verifyFile = await localStore.getFileLocal(newRecord.id)
+        if (!verifyFile) {
+            console.error(`[createFile] ❌ 파일 저장 검증 실패! id=${newRecord.id}`)
+        } else {
+            // 저장된 레코드의 novelId 검증
+            if (!verifyFile.novelId) {
+                console.error(`[createFile] ❌ 저장된 레코드에 novelId 없음!`, verifyFile)
+            }
+        }
+
         files.value = [...files.value, newRecord].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+        const label = newRecord.isFolder ? '폴더생성' : '파일생성'
+        await _dumpLocalFileTree(label)
 
         return newRecord
     }
@@ -672,6 +787,19 @@ export const useDriveStore = defineStore('drive', () => {
                 } else {
                     // 일반 파일 생성
                     let parentId = file.chapterId
+
+                    // 🛠️ [FIX Bug 6/7] 파일의 부모 폴더가 아직 로컬 ID인 경우, 폴더를 먼저 push
+                    if (parentId && (parentId.startsWith('local_folder_') || /^[0-9a-f]{8}-/i.test(parentId))) {
+                        const parentFolder = files.value.find(f => f.id === parentId && f.isFolder)
+                        if (parentFolder) {
+                            console.log(`☁️ 하위 파일의 부모 폴더를 먼저 push합니다: ${parentFolder.name}`)
+                            await pushFile(parentFolder, true)
+                            // 폴더 ID가 클라우드 ID로 교체되었으므로 갱신
+                            parentId = parentFolder.id
+                            file.chapterId = parentFolder.id
+                        }
+                    }
+
                     if (!parentId) {
                         if (file.isSetting) {
                             const allLocalFiles = await localStore.getAllFilesLocal()
@@ -858,6 +986,7 @@ export const useDriveStore = defineStore('drive', () => {
         getFileContent, createNovel, createFile,
         updateFile, pushFile, pullFile, deleteFile, deleteNovel, renameFile,
         getOrCreateLogFile, readLogFile, updateLogFile, resetStore,
-        enqueueImportedFiles
+        enqueueImportedFiles,
+        _dumpLocalFileTree  // 진단용 export
     }
 })

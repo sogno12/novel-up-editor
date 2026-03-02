@@ -89,7 +89,10 @@ export const useEditorStore = defineStore('editor', () => {
                 newStatus = 'conflict'
             }
 
+            // 🛠️ [FIX] 기존 레코드와 병합하여 novelId, chapterId, isSetting 등 메타데이터 보존
+            const base = existing || {}
             const updatedFile = {
+                ...base,                          // 기존 메타데이터 전부 보존
                 id: currentFile.value.id,
                 name: currentFile.value.name,
                 content: md,
@@ -97,11 +100,25 @@ export const useEditorStore = defineStore('editor', () => {
                 syncStatus: newStatus
             }
 
+            // 🔍 [진단] 저장 전 객체 필드 확인
+            console.log(`[editor.saveFile] 저장할 객체 필드:`, Object.keys(updatedFile), `| novelId=${updatedFile.novelId || '❌없음'}, isSetting=${updatedFile.isSetting || '❌없음'}`)
+
             await localStore.saveFileLocal(updatedFile)
+
+            // 🔍 [진단] 저장 직후 DB에서 다시 읽어서 novelId 확인
+            const verifyAfterSave = await localStore.getFileLocal(currentFile.value.id)
+            if (verifyAfterSave) {
+                console.log(`[editor.saveFile] DB 재확인: novelId=${verifyAfterSave.novelId || '❌없음'}, isSetting=${verifyAfterSave.isSetting}, chapterId=${verifyAfterSave.chapterId || 'null'}`)
+            }
 
             isDirty.value = false
             saveStatus.value = 'saved'
             lastSaved.value = new Date()
+
+            // 🔍 [진단] 저장 완료 후 파일 트리 덤프
+            const { useDriveStore } = await import('./drive')
+            const driveStore = useDriveStore()
+            await driveStore._dumpLocalFileTree('editor.파일저장')
         } catch (e) {
             saveStatus.value = 'error'
         }
