@@ -332,7 +332,6 @@ const isImportFolderDisabled = computed(() => {
 
 const novelSelectorRef = ref(null)
 const userMenuRef = ref(null)
-const isCreating = ref(false)  // 새 파일/소설 생성 중 이중 클릭 방지
 const isDeletingId = ref(null) // 삭제 중인 파일 ID
 
 const syncTarget = ref(null)
@@ -439,18 +438,7 @@ const currentIdx = computed(() =>
 
 function displayName(name) { return name.replace(/\.md$/, '') }
 
-// selectNovelForImport: NovelSelector와 동일 로직, 폴더 가져오기 시 소설 선택에 사용
-async function selectNovelForImport(novel) {
-  await drive.selectNovel(novel)
-  if (pane.leftPane.currentFile && !drive.files.find(f => f.id === pane.leftPane.currentFile.id)) {
-    pane.leftPane.currentFile = null
-    pane.leftPane.content = ''
-  }
-  if (pane.rightPane.currentFile && !drive.files.find(f => f.id === pane.rightPane.currentFile.id)) {
-    pane.rightPane.currentFile = null
-    pane.rightPane.content = ''
-  }
-}
+
 
 async function refreshAll() {
   console.log('[Sidebar] refreshAll()')
@@ -480,7 +468,7 @@ async function createNovel() {
     newNovelName.value = ''
     showNewNovelModal.value = false
     const created = drive.novels.find(n => n.id === novel.id)
-    if (created) await selectNovelForImport(created)
+    if (created) await selectNovel(created)
   } catch (error) {
     console.error('Error creating novel:', error)
   } finally {
