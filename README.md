@@ -1,4 +1,4 @@
-# Novel Up (노벨 업) - 소설 & 마크다운 에디터
+# Novel Up (노벨 업) v1.0 - 소설 & 마크다운 에디터
 
 **Novel Up**은 소설가와 글쓰기 애호가를 위한 웹/데스크톱 환경 대응 마크다운 에디터입니다. 어디서든 글을 쓰고 Google Drive와 동기화하여 안전하게 보관할 수 있습니다. PWA(Progressive Web App)를 통해 오프라인 환경에서도 작업이 가능하며, 사용자 맞춤형 설정과 직관적인 에디팅 경험을 제공합니다.
 
@@ -10,17 +10,18 @@
 * **크로스 플랫폼 최적화**: 
   * 웹 브라우저 접속 및 PWA(Installable Web App) 완벽 지원
   * Tauri를 활용한 데스크톱 전용 애플리케이션 지원 (*준비 및 빌드 환경 포함*)
-* **완벽한 오프라인 모드**: 오프라인 상태에서도 로컬 스토리지에 작업 내용을 자동 저장하며, 네트워크 연결 해제/복구 시 시각적인 알림을 제공합니다.
-* **사용자 맞춤 설정**: 폰트 종류, 폰트 크기, 줄 간격, 여백, 다크 모드 등 다양한 개인화 설정을 지원합니다.
+* **완벽한 오프라인 모드 & 동기화 큐**: 오프라인 상태에서도 로컬 스토리지(IndexedDB)에 작업 내용을 자동 저장. 온라인 전환 시 백그라운드 큐(`syncQueue`)가 순차적으로 클라우드에 자동 반영합니다.
+* **사용자 맞춤 설정 & UI/UX**: 폰트, 크기, 줄 간격, 여백, 다크 모드 등을 지원하며 모든 작업 과정에서 매끄러운 통합 모달 창(`GlobalDialog`)을 제공해 끊김 없는 몰입감을 선사합니다.
+* **다중 프로필 및 보안**: 한 기기에서 여러 구글 계정을 독립적으로 분리 관리하고, PIN 번호 잠금 및 자리비움 자동 잠금을 지원해 원고를 안전하게 보호합니다.
 * **글쓰기 통계 (잔디 심기)**: 캘린더 히트맵 디자인을 통해 매일매일의 글쓰기 활동 기록을 트래킹하고 작업 습관을 확인할 수 있습니다.
 
 ## 🛠️ 기술 스택
 
 * **Frontend**: Vue 3 (Composition API), Vite, Pinia (상태 관리), Vue Router
 * **Desktop Wrapper**: Tauri
-* **Editor/Markdown**: marked (MD → HTML 렌더링, 읽기 모드)
-* **Storage/PWA**: localforage, vite-plugin-pwa
-* **Security & Auth**: Google Drive API (Google Picker 통합), crypto-js 등
+* **Editor/Markdown**: textarea + marked.js (퍼포먼스 최적화 원문 기반 에디터)
+* **Storage/PWA**: localforage (IndexedDB 분산 캐싱), vite-plugin-pwa
+* **Security & Auth**: Google Drive API, crypto-js 등
 * **Data Viz**: vue3-calendar-heatmap
 
 ## 🚀 시작하기
@@ -48,5 +49,11 @@ npm run tauri build
 ```
 
 ## ⚙️ 설정 관련 주요 안내
-* **Google 연동**: `LoginScreen.vue` 및 `drive.js` 등에서 인증 및 API 호출이 이루어집니다. 원활한 동기화 기능을 위해 올바른 환경 변수 세팅이 필요할 수 있습니다.
+* **Google 연동**: `LoginScreen.vue` 및 `auth.js` 등에서 인증이 이루어집니다. 원활한 동기화를 위해 올바른 환경 변수 세팅이 필요할 수 있습니다.
 * 설정 파일들은 환경에 따라 `.env` / `.env.local` 에 나뉘어져 있으며 필요한 경우 수정해 적용할 수 있습니다.
+
+## 📚 개발자 가이드 (v1.0 이후 기능 추가 시)
+Novel Up 프로젝트에 기여하거나 코드를 파악하고자 하는 경우 다음 문서들을 우선적으로 참고해 주세요.
+
+* [DEVELOPMENT_GUIDE.md](./DEVELOPMENT_GUIDE.md): UI 모달(alert/confirm/loading) 사용 규칙, 아키텍처 준수 사항 및 주요 컨벤션 가이드입니다. **(개발 전 필수 확인)**
+* [ARCHITECTURE_SUMMARY.md](./ARCHITECTURE_SUMMARY.md): 현재 디렉터리 내 Vue/JS 파일들의 클래스 및 함수 구성을 자동 분석한 참조 문서입니다. 프로젝트 구조를 대략적으로 파악할 때 유용합니다. (`node generate_summary.js` 로 자동 업데이트 가능)

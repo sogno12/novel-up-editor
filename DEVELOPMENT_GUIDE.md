@@ -64,3 +64,25 @@ import { useConfirmStore } from '@/stores/confirmStore'
 
 ---
 > 💡 **참고:** 이 원칙에 어긋나는 구형 코드를 발견하면, 새 기능 개발 시 리팩토링(uiStore로 교체 등)을 병행하는 것이 권장됩니다.
+
+---
+
+## 4. 프로젝트 아키텍처 요약 (v1 기준)
+앱 구조 전반에 대한 상세 현황은 항상 자동 생성되는 `ARCHITECTURE_SUMMARY.md`를 참고하세요. 아래는 주요 디렉터리 및 모듈의 역할입니다.
+
+### 🗂 주요 폴더 및 역할
+* **`src/components/`**: 뷰포트 및 UI 조각. 
+  * `GlobalDialog.vue` (통합 모달), `EditorPane.vue` (메인 에디터), `LogDashboard.vue` (글쓰기 통계), `Sidebar.vue` (메인 내비게이션)
+* **`src/stores/`**: Pinia 전역 상태 관리 및 비즈니스 로직의 핵심 레이어.
+  * `auth.js`: 구글 인증 및 프로필/계정 관리 프로세스
+  * `drive.js`: 구글 드라이브 API 연동 및 파일/폴더 CRUD 로직
+  * `local.js`: 브라우저 내장 IndexedDB(localForage) 읽기/쓰기 (오프라인 캐싱)
+  * `syncQueue.js`: 백그라운드 구글 드라이브 순차 업로드/다운로드 큐 및 동시성 제어
+  * `uiStore.js`: 전역 로딩/알림창/확인창 UI 렌더링 상태 통제
+  * `settings.js` / `pane.js`: 사용자 환경설정 및 패널 UI 분할 관리
+* **`src/composables/`**: 재사용 가능한 Vue Composition 로직.
+  * `useDragAndDrop.js`: 챕터/파일 변경 UI 드래그 처리 로직
+  * `useAutoLock.js`: 타이머 기반 자리비움/PIN 화면 잠금 등
+* **`src/utils/`**: 순수 함수형 유틸리티. (`crypto.js`, `encoding.js`, `fileImport.js`)
+
+> 💡 **자동 요약 업데이트:** 새로운 함수나 컴포넌트가 추가되면 프로젝트 루트 경로에서 `node generate_summary.js`를 실행하여 아키텍처 구조 문서를 최신 상태로 유지하세요.
