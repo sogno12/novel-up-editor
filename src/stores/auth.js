@@ -218,7 +218,9 @@ export const useAuthStore = defineStore('auth', () => {
             console.error('프로필 조회 실패', e)
             if (e.message && e.message.startsWith('CROSS_PROFILE_MISMATCH:')) {
                 const requiredEmail = e.message.split(':')[1]
-                alertStore.showAlert(`[계정 불일치 오류]\n\n현재 데스크탑에서 작업 중인 계정(${requiredEmail})이 아닌 다른 구글 계정으로 연동을 시도하셨습니다.\n\n구글 드라이브와 소설 내용이 뒤섞이는 대참사를 방지하기 위해 연결이 차단되었습니다.\n\n반드시 기존 작업 계정(${requiredEmail})으로 로그인해주세요!`)
+                const { useUiStore } = await import('./uiStore')
+                const ui = useUiStore()
+                ui.showAlert(`[계정 불일치 오류]\n\n현재 데스크탑에서 작업 중인 계정(${requiredEmail})이 아닌 다른 구글 계정으로 연동을 시도하셨습니다.\n\n구글 드라이브와 소설 내용이 뒤섞이는 대참사를 방지하기 위해 연결이 차단되었습니다.\n\n반드시 기존 작업 계정(${requiredEmail})으로 로그인해주세요!`)
             }
         }
     }

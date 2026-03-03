@@ -53,7 +53,7 @@ async function handleRelogin() {
   justify-content: center;
   background: rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(2px);
-  z-index: 9999;
+  z-index: 10000;
 }
 
 .modal-content {

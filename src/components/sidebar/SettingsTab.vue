@@ -168,7 +168,7 @@ import { ref, computed } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useDriveStore } from '../../stores/drive'
 import { usePaneStore } from '../../stores/pane'
-import { useAlertStore } from '../../stores/alertStore'
+import { useUiStore } from '../../stores/uiStore'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 
 const emit = defineEmits(['delete-file', 'sync-action'])
@@ -181,7 +181,7 @@ const props = defineProps({
 const auth = useAuthStore()
 const drive = useDriveStore()
 const pane = usePaneStore()
-const alertStore = useAlertStore()
+const ui = useUiStore()
 
 // 드래그 앤 드롭
 const { dragOverFolderId, isDragging, onFileDragStart, onDragEnd, onFolderDragOver, onFolderDragLeave, onDropToFolder } = useDragAndDrop(drive)
@@ -281,10 +281,10 @@ async function saveQuickMemo() {
         file.content = content
         await localStore.saveFileLocal(file)
         quickMemoDraft.value = ''
-        alertStore.showAlert('퀵 메모가 저장되었습니다.', '성공')
+        ui.showAlert('퀵 메모가 저장되었습니다.', '성공')
     } catch (error) {
         console.error('메모 저장 실패:', error)
-        alertStore.showAlert('메모 저장에 실패했습니다.', '오류')
+        ui.showAlert('메모 저장에 실패했습니다.', '오류')
     } finally {
         isSavingMemo.value = false
     }

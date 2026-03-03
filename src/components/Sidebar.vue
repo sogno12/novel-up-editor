@@ -290,8 +290,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { useAlertStore } from '../stores/alertStore'
-import { useConfirmStore } from '../stores/confirmStore'
+import { useUiStore } from '../stores/uiStore'
 import { useDriveStore, syncStatus } from '../stores/drive'
 import { usePaneStore } from '../stores/pane'
 import { useSyncQueueStore } from '../stores/syncQueue'
@@ -305,8 +304,7 @@ const emit = defineEmits(['open-settings', 'open-logs'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const pane = usePaneStore()
-const alertStore = useAlertStore()
-const confirmStore = useConfirmStore()
+const ui = useUiStore()
 const syncQueue = useSyncQueueStore()
 
 const currentSidebarTab = ref('chapters') // 'chapters' | 'settings' | 'search'
@@ -360,7 +358,7 @@ const remoteNewerFiles = computed(() =>
 
 async function confirmSyncAll() {
   syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
-  const ok = await confirmStore.show({
+  const ok = await ui.showConfirm({
     title: '일괄 클라우드 업로드',
     message: `현재 로컬에만 저장된 내용 <strong style="color:var(--accent)">${localUnsyncedFiles.value.length}개</strong>의 파일을<br>구글 드라이브에 모두 반영하시겠습니까?`,
     confirmLabel: '모두 업로드',
@@ -370,7 +368,7 @@ async function confirmSyncAll() {
 
 async function confirmPullAll() {
   syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
-  const ok = await confirmStore.show({
+  const ok = await ui.showConfirm({
     title: '일괄 클라우드 다운로드',
     message: `클라우드에 있는 새로운 내용 <strong style="color:var(--accent)">${remoteNewerFiles.value.length}개</strong>의 파일을<br>로컬 기기로 모두 다운로드하시겠습니까?`,
     confirmLabel: '모두 다운로드',
@@ -381,6 +379,7 @@ async function confirmPullAll() {
 async function doSyncAllLocal() {
   if (isSyncingAll.value) return
   isSyncingAll.value = true
+  ui.showLoading('전체 클라우드 업로드 중...')
   try {
     // 🛠️ [FIX Bug 6/7] 폴더를 파일보다 먼저 push하여 chapterId 참조 오류 방지
     const filesToSync = [...localUnsyncedFiles.value]
@@ -399,9 +398,10 @@ async function doSyncAllLocal() {
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
       auth.isExpired = true
     } else {
-      alertStore.showAlert('업로드 중 오류가 발생했습니다: ' + error.message, '업로드 오류')
+      ui.showAlert('업로드 중 오류가 발생했습니다: ' + error.message, '업로드 오류')
     }
   } finally {
+    ui.hideDialog()
     isSyncingAll.value = false
   }
 }
@@ -409,6 +409,7 @@ async function doSyncAllLocal() {
 async function doPullAllRemote() {
   if (isPullingAll.value) return
   isPullingAll.value = true
+  ui.showLoading('전체 클라우드 다운로드 중...')
   try {
     const filesToPull = [...remoteNewerFiles.value]
     for (const file of filesToPull) {
@@ -421,9 +422,10 @@ async function doPullAllRemote() {
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
       auth.isExpired = true
     } else {
-      alertStore.showAlert('다운로드 중 오류가 발생했습니다: ' + error.message, '다운로드 오류')
+      ui.showAlert('다운로드 중 오류가 발생했습니다: ' + error.message, '다운로드 오류')
     }
   } finally {
+    ui.hideDialog()
     isPullingAll.value = false
   }
 }
@@ -499,7 +501,7 @@ async function handleImportClick(isDirectory) {
 
   // 파일 단위로 가져오기 (단일/복수 파일 선택) -> 현재 소설이 있어야만 가능
   if (!drive.currentNovel) {
-    alertStore.showAlert('파일을 추가할 소설을 먼저 선택하거나 만들어주세요.', '알림')
+    ui.showAlert('파일을 추가할 소설을 먼저 선택하거나 만들어주세요.', '알림')
     return
   }
 
@@ -587,7 +589,7 @@ async function confirmDelete(file) {
     }
   }
 
-  const ok = await confirmStore.show({
+  const ok = await ui.showConfirm({
     title: isFolder ? '폴더 삭제' : '파일 삭제',
     message: message,
     confirmLabel: '삭제',
@@ -630,7 +632,7 @@ async function confirmDelete(file) {
     }
   } catch (error) {
     console.error('삭제 오류:', error)
-    alertStore.showAlert(error.message || '파일/폴더 삭제 중 오류가 발생했습니다.', '오류')
+    ui.showAlert(error.message || '파일/폴더 삭제 중 오류가 발생했습니다.', '오류')
   } finally {
     isDeletingId.value = null
   }
@@ -638,11 +640,11 @@ async function confirmDelete(file) {
 
 async function confirmDeleteNovel(novel) {
   if (!novel.id.startsWith('local_') && !auth.isLoggedIn) {
-    alertStore.showAlert('클라우드에 동기화된 소설은 로그인 상태에서만 삭제할 수 있습니다.<br>오프라인 소설만 기기에서 삭제 가능합니다.', '오프라인 삭제 불가')
+    ui.showAlert('클라우드에 동기화된 소설은 로그인 상태에서만 삭제할 수 있습니다.<br>오프라인 소설만 기기에서 삭제 가능합니다.', '오프라인 삭제 불가')
     return
   }
 
-  const ok = await confirmStore.show({
+  const ok = await ui.showConfirm({
     title: '⚠️ 소설 삭제',
     message: `<strong style="color:var(--text-primary)">${novel.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 화 파일이 삭제됩니다.</span><br>정말 삭제하시겠습니까?`,
     confirmLabel: '완전 삭제',
@@ -662,14 +664,14 @@ async function confirmDeleteNovel(novel) {
     if (drive.novels.length > 0) await selectNovel(drive.novels[0])
   } catch (error) {
     console.error('소설 삭제 오류:', error)
-    alertStore.showAlert(error.message || '소설 삭제 중 오류가 발생했습니다.', '오류')
+    ui.showAlert(error.message || '소설 삭제 중 오류가 발생했습니다.', '오류')
   } finally {
     isDeletingId.value = null
   }
 }
 
 async function handleLogout() {
-  const ok = await confirmStore.show({
+  const ok = await ui.showConfirm({
     title: '로그아웃',
     message: '정말 이 기기에서 계정을 <strong>영구 삭제</strong>하시겠습니까?<br><span style="font-size:12px;color:var(--danger)">주의: 모든 오프라인 로컈 데이터가 즉시 삭제됩니다!</span>',
     confirmLabel: '로그아웃',
@@ -779,7 +781,7 @@ async function doSyncAction(mode) {
     if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
       auth.isExpired = true // 강제로 모달 노출 (불필요한 login() 연쇄 방지)
     } else {
-      alertStore.showAlert('동기화 중 오류가 발생했습니다. ' + error.message, '동기화 오류')
+      ui.showAlert('동기화 중 오류가 발생했습니다. ' + error.message, '동기화 오류')
     }
   } finally {
     isSyncing.value = false

@@ -51,6 +51,9 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
             return
         }
 
+        const { useUiStore } = await import('./uiStore')
+        const ui = useUiStore()
+        ui.showLoading('클라우드 동기화 중...')
         isSyncing.value = true
 
         // Concurrency 한도까지 채워서 비동기 병렬 실행
@@ -67,6 +70,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
                     // 강제 정지 시 잔여 다운로드들이 모두 끝나는 시점에 동기화 상태도 깨끗이 꺼줌
                     if (activeUploads === 0) {
                         isSyncing.value = false
+                        ui.hideDialog()
                     }
                     return
                 }
@@ -74,6 +78,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
                 // 🚨 [최적화] 큐가 완전히 비었을 때만 종료. 불필요한 processQueue 방지
                 if (queue.value.length === 0 && activeUploads === 0) {
                     isSyncing.value = false
+                    ui.hideDialog()
                     console.log("[SyncQueue] All background uploads completed.")
                 } else if (queue.value.length > 0) {
                     // 아직 큐에 남은게 있을 때만 재귀 호출

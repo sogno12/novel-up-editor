@@ -235,7 +235,7 @@ import { marked } from 'marked'
 import { useAuthStore } from '../stores/auth'
 import { useDriveStore, syncStatus } from '../stores/drive'
 import { useLogStore } from '../stores/logStore'
-import { useAlertStore } from '../stores/alertStore'
+import { useUiStore } from '../stores/uiStore'
 import { usePaneStore } from '../stores/pane'
 
 marked.setOptions({ breaks: true, gfm: true })
@@ -251,7 +251,7 @@ const emit = defineEmits(['activate', 'close'])
 const auth = useAuthStore()
 const drive = useDriveStore()
 const logStore = useLogStore()
-const alertStore = useAlertStore()
+const ui = useUiStore()
 const storePane = usePaneStore()
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || props.pane.isLoadingFile)
 
@@ -361,7 +361,7 @@ async function copyMarkdown() {
     copyState.value = 'copied'
     setTimeout(() => { copyState.value = 'idle' }, 2000)
   } catch (e) {
-    alertStore.showAlert('클립보드 복사에 실패했습니다.', '복사 실패')
+    ui.showAlert('클립보드 복사에 실패했습니다.', '복사 실패')
   }
 }
 
@@ -427,7 +427,7 @@ async function triggerSyncAction() {
       await props.pane.openFile(props.pane.currentFile)
     }
   } else if (props.pane.currentFile.syncStatus === syncStatus.conflict) {
-    alertStore.showAlert("충돌이 발생했습니다. 왼쪽 화 목록(사이드바)에서 해당 파일의 동기화 버튼을 눌러 해결해 주세요.", "동기화 충돌")
+    ui.showAlert("충돌이 발생했습니다. 왼쪽 화 목록(사이드바)에서 해당 파일의 동기화 버튼을 눌러 해결해 주세요.", "동기화 충돌")
   }
 }
 

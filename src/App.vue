@@ -34,10 +34,8 @@
 
   <!-- 토큰 만료 시 재로그인 유도 팝업 -->
   <TokenExpiredModal v-if="auth.isExpired" />
-  <!-- 알림 모달 -->
-  <AlertModal />
-  <!-- 공통 Confirm 모달 -->
-  <ConfirmModal />
+  <!-- 공통 전역 다이얼로그 (알림, 컨펌, 로딩) -->
+  <GlobalDialog />
 </template>
 
 <script setup>
@@ -49,7 +47,7 @@ import { usePaneStore } from './stores/pane'
 import { useLogStore } from './stores/logStore'
 import { useLocalStore } from './stores/local'
 import { useSyncQueueStore } from './stores/syncQueue'
-import { useAlertStore } from './stores/alertStore'
+import { useUiStore } from './stores/uiStore'
 
 import LoginScreen from './components/LoginScreen.vue'
 import ProfileSelectionScreen from './components/ProfileSelectionScreen.vue'
@@ -60,8 +58,7 @@ import Editor from './components/Editor.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import LogDashboard from './components/LogDashboard.vue'
 import TokenExpiredModal from './components/TokenExpiredModal.vue'
-import AlertModal from './components/AlertModal.vue'
-import ConfirmModal from './components/ConfirmModal.vue'
+import GlobalDialog from './components/GlobalDialog.vue'
 
 import { useAutoLock } from './composables/useAutoLock'
 
@@ -94,7 +91,7 @@ watch(() => auth.viewState, async (newState) => {
       await drive.listNovelsLocal()
       // 로컬에 데이터가 없고 구글 연동이 안된 상태 안내 (오프라인 모드)
       if (drive.novels.length === 0 && !auth.isLoggedIn) {
-        useAlertStore().showAlert('구글 드라이브와 연동되지 않은 오프라인 모드입니다.\n\n기존 작업물을 불러오려면 왼쪽 상단의 [☁️ 드라이브로부터 받기] 버튼을 눌러 연동해주세요.', '오프라인 전용 모드')
+        useUiStore().showAlert('구글 드라이브와 연동되지 않은 오프라인 모드입니다.\n\n기존 작업물을 불러오려면 왼쪽 상단의 [☁️ 드라이브로부터 받기] 버튼을 눌러 연동해주세요.', '오프라인 전용 모드')
       }
 
       // 온라인 연결 상태라면 백그라운드 구글 드라이브 데이터 동기화

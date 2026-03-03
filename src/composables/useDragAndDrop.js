@@ -62,8 +62,14 @@ export function useDragAndDrop(driveStore) {
         const currentFolderId = file.chapterId || null
         if (currentFolderId === targetFolderId) return
 
-        // 루트 이동의 경우 targetFolderId는 null
-        await driveStore.moveFile(fileId, targetFolderId)
+        const { useUiStore } = await import('../stores/uiStore')
+        const ui = useUiStore()
+        ui.showLoading('파일 이동 중...')
+        try {
+            await driveStore.moveFile(fileId, targetFolderId)
+        } finally {
+            ui.hideDialog()
+        }
     }
 
     return {

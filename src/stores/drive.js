@@ -748,8 +748,8 @@ export const useDriveStore = defineStore('drive', () => {
 
         // ❌ conflict 상태 파일은 이동 차단 (충돌 해결 먼저)
         if (currentStatus === syncStatus.conflict) {
-            const { useAlertStore } = await import('./alertStore')
-            useAlertStore().showAlert(
+            const { useUiStore } = await import('./uiStore')
+            useUiStore().showAlert(
                 '충돌 상태인 파일은 이동할 수 없습니다.\n먼저 충돌을 해결해 주세요.',
                 '파일 이동 불가'
             )

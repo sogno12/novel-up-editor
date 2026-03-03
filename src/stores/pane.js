@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useEditorPane } from '../composables/useEditorPane'
 import { useSettingsStore } from './settings'
-import { useAlertStore } from './alertStore'
+import { useUiStore } from './uiStore'
 
 export const usePaneStore = defineStore('pane', () => {
     const isMobile = ref(window.innerWidth <= 768)
@@ -34,8 +34,8 @@ export const usePaneStore = defineStore('pane', () => {
 
     function toggleSplit() {
         if (!splitEnabled.value && window.innerWidth <= 768) {
-            const alertStore = useAlertStore()
-            alertStore.showAlert('모바일 화면에서는 분할창을 사용할 수 없습니다.')
+            const ui = useUiStore()
+            ui.showAlert('모바일 화면에서는 분할창을 사용할 수 없습니다.')
             return
         }
 
@@ -52,8 +52,8 @@ export const usePaneStore = defineStore('pane', () => {
             activePane.value = 'left'
             if (rightPane.isDirty && rightPane.currentFile) {
                 rightPane.saveFile()
-                const alertStore = useAlertStore()
-                setTimeout(() => alertStore.showAlert(`우측 패널이 닫혔습니다. 작성 중이던 내용은 '${rightPane.currentFile.name}'에 자동 저장되었습니다.`), 100)
+                const ui = useUiStore()
+                setTimeout(() => ui.showAlert(`우측 패널이 닫혔습니다. 작성 중이던 내용은 '${rightPane.currentFile.name}'에 자동 저장되었습니다.`), 100)
             }
         }
     }
@@ -98,8 +98,8 @@ export const usePaneStore = defineStore('pane', () => {
             toggleSplit()
 
             if (!wasDirty) {
-                const alertStore = useAlertStore()
-                alertStore.showAlert('화면이 좁아져 우측 패널이 닫혔습니다.')
+                const ui = useUiStore()
+                ui.showAlert('화면이 좁아져 우측 패널이 닫혔습니다.')
             }
         }
     }
