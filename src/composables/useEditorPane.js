@@ -6,10 +6,11 @@
  */
 import { reactive, watch } from 'vue'
 import { useLocalStore } from '../stores/local'
-import { useDriveStore } from '../stores/drive'
+import { useDriveStore, syncStatus } from '../stores/drive'
 import { useSettingsStore } from '../stores/settings'
 
 export function useEditorPane(defaults = {}) {
+
     // 모든 상태를 reactive() 하나로 관리 — 중첩 ref 문제 없음
     const state = reactive({
         currentFile: null,
@@ -91,11 +92,11 @@ export function useEditorPane(defaults = {}) {
             const md = state.content
 
             // 파일 상태 정의: 기존 상태 머신 전이
-            let newStatus = 'local_unsynced'
+            let newStatus = syncStatus.local_unsynced
 
             const existing = await localStore.getFileLocal(state.currentFile.id)
-            if (existing && existing.syncStatus === 'remote_newer') {
-                newStatus = 'conflict' // 외부 변경분을 무시하고 덮어씀 -> 충돌 상태 고정
+            if (existing && existing.syncStatus === syncStatus.remote_newer) {
+                newStatus = syncStatus.conflict // 외부 변경분을 무시하고 덮어씀 -> 충돌 상태 고정
             }
 
             // 🛠️ [FIX] 기존 레코드와 병합하여 novelId, chapterId, isSetting 등 메타데이터 보존

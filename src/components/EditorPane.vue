@@ -126,7 +126,7 @@
         </div>
       </div>
 
-      <button v-if="pane.currentFile && auth.isLoggedIn && pane.currentFile.syncStatus !== 'synced'"
+      <button v-if="pane.currentFile && auth.isLoggedIn && pane.currentFile.syncStatus !== syncStatus.synced"
         class="btn btn-secondary sync-pane-btn" @click="triggerSyncAction"
         :title="getSyncTitle(pane.currentFile.syncStatus)">
         {{ getSyncIcon(pane.currentFile.syncStatus) }}
@@ -179,7 +179,7 @@
 
         <!-- 편집 모드: MD 텍스트 textarea -->
         <textarea v-else ref="textareaRef" class="md-textarea pane-content" :value="pane.content" :disabled="isLocked"
-          placeholder="오늘도 좋은 글을 쓰세요..." @input="onInput" spellcheck="false"></textarea>
+          placeholder="읽고 싶은 책이 있는데 아직 쓰여지지 않았다면, 당신이 써야 한다..." @input="onInput" spellcheck="false"></textarea>
       </div>
     </div>
 
@@ -233,7 +233,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { marked } from 'marked'
 import { useAuthStore } from '../stores/auth'
-import { useDriveStore } from '../stores/drive'
+import { useDriveStore, syncStatus } from '../stores/drive'
 import { useLogStore } from '../stores/logStore'
 import { useAlertStore } from '../stores/alertStore'
 import { usePaneStore } from '../stores/pane'
@@ -404,29 +404,29 @@ function closeFile() {
 
 // ─── 동기화 UI 연동 ───
 function getSyncIcon(status) {
-  if (status === 'local_unsynced') return '☁️⬆️'
-  if (status === 'remote_newer') return '☁️⬇️'
-  if (status === 'conflict') return '⚠️'
+  if (status === syncStatus.local_unsynced) return '☁️⬆️'
+  if (status === syncStatus.remote_newer) return '☁️⬇️'
+  if (status === syncStatus.conflict) return '⚠️'
   return ''
 }
 function getSyncTitle(status) {
-  if (status === 'local_unsynced') return '로컬 변경 사항 업로드'
-  if (status === 'remote_newer') return '클라우드 새 버전 다운로드'
-  if (status === 'conflict') return '동기화 충돌 발생'
+  if (status === syncStatus.local_unsynced) return '로컬 변경 사항 업로드'
+  if (status === syncStatus.remote_newer) return '클라우드 새 버전 다운로드'
+  if (status === syncStatus.conflict) return '동기화 충돌 발생'
   return ''
 }
 async function triggerSyncAction() {
   if (isLocked.value || !props.pane.currentFile) return
-  if (props.pane.currentFile.syncStatus === 'local_unsynced') {
+  if (props.pane.currentFile.syncStatus === syncStatus.local_unsynced) {
     if (confirm('현재 로컬로 작성된 내용을 구글 드라이브에 안전하게 반영할까요?')) {
       await drive.pushFile(props.pane.currentFile)
     }
-  } else if (props.pane.currentFile.syncStatus === 'remote_newer') {
+  } else if (props.pane.currentFile.syncStatus === syncStatus.remote_newer) {
     if (confirm('구글 드라이브에 더 최신 버전이 있습니다. 내려받아 덮어쓰시겠습니까?\n(아직 저장하지 않은 현재 에디터 내용이 지워집니다)')) {
       await drive.pullFile(props.pane.currentFile)
       await props.pane.openFile(props.pane.currentFile)
     }
-  } else if (props.pane.currentFile.syncStatus === 'conflict') {
+  } else if (props.pane.currentFile.syncStatus === syncStatus.conflict) {
     alertStore.showAlert("충돌이 발생했습니다. 왼쪽 화 목록(사이드바)에서 해당 파일의 동기화 버튼을 눌러 해결해 주세요.", "동기화 충돌")
   }
 }

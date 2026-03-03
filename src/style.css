@@ -332,3 +332,45 @@ body {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
 }
+
+/* ─── Drag and Drop ─── */
+.folder-header.drag-over {
+  background: var(--accent-glow);
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+}
+
+.folder-content.drag-over {
+  background: var(--bg-hover);
+  border: 1px dashed var(--accent);
+  min-height: 24px;
+  padding-bottom: 4px;
+}
+
+.root-drop-zone {
+  margin: 0 8px;
+  padding: 0;
+  height: 0;
+  overflow: hidden;
+  border: 0 dashed var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  cursor: default;
+  transition: all 0.15s;
+}
+
+/* 드래그 중일 때만 실제로 표시 */
+.root-drop-zone.is-dragging {
+  margin: 4px 8px;
+  padding: 6px 12px;
+  height: auto;
+  border-width: 1px;
+}
+
+.root-drop-zone.drag-over {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+  color: var(--accent);
+}

@@ -106,10 +106,6 @@
           <button class="btn-icon" style="font-size:11px;padding:3px" @click="drive.error = null">✕</button>
         </div>
 
-        <!-- 소설 선택 -->
-        <NovelSelector @new-novel="showNewNovelModal = true" @delete-novel="confirmDeleteNovel"
-          ref="novelSelectorRef" />
-
         <!-- 🔄 동기화 배너 -->
         <div class="sync-banner"
           v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
@@ -122,6 +118,10 @@
             ☁️⬇️ {{ remoteNewerFiles.length }}개 다운로드 대기
           </button>
         </div>
+
+        <!-- 소설 선택 -->
+        <NovelSelector @new-novel="showNewNovelModal = true" @delete-novel="confirmDeleteNovel"
+          ref="novelSelectorRef" />
 
         <!-- 🌟 탭 네비게이션 -->
         <div class="sidebar-tabs" v-if="drive.currentNovel">
@@ -252,8 +252,18 @@
       </div>
       <p style="color:var(--text-secondary);line-height:1.7" v-html="syncModalText"></p>
 
+      <!-- 동기화 액션 버튼 영역 -->
+      <div class="modal-footer stack-footer" v-if="syncTarget.syncStatus === 'remote_newer_moved'">
+        <button class="btn btn-primary" @click="doSyncAction('pull-and-move')" :disabled="isSyncing">
+          <span v-if="isSyncing" class="spin">⟳</span><span v-else>☁️ 내용 받기 + 내 이동 유지</span>
+        </button>
+        <button class="btn btn-danger" @click="doSyncAction('pull-revert-move')" :disabled="isSyncing">
+          <span v-if="isSyncing" class="spin">⟳</span><span v-else>☁️ 내용 받기 + 이동 취소 (원래 위치로)</span>
+        </button>
+        <button class="btn btn-ghost" @click="syncTarget = null" :disabled="isSyncing">취소</button>
+      </div>
       <!-- 충돌 해결용 추가 액션 버튼들 -->
-      <div class="modal-footer stack-footer" v-if="syncTarget.syncStatus === 'conflict'">
+      <div class="modal-footer stack-footer" v-else-if="syncTarget.syncStatus === 'conflict'">
         <button class="btn btn-primary" @click="doSyncAction('push-force')" :disabled="isSyncing">
           <span v-if="isSyncing" class="spin">⟳</span><span v-else>내 로컬 채택 (내용 보존)</span>
         </button>
@@ -269,7 +279,7 @@
         <button class="btn btn-ghost" @click="syncTarget = null" :disabled="isSyncing">취소</button>
         <button class="btn btn-primary" @click="doSyncAction('normal')" :disabled="isSyncing">
           <span v-if="isSyncing" class="spin">⟳</span>
-          <span v-else>{{ syncTarget.syncStatus === 'local_unsynced' ? '업로드(Push)' : '다운로드(Pull)' }}</span>
+          <span v-else>{{ syncTarget.syncStatus === syncStatus.local_unsynced ? '업로드(Push)' : '다운로드(Pull)' }}</span>
         </button>
       </div>
     </div>
@@ -282,7 +292,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useAlertStore } from '../stores/alertStore'
 import { useConfirmStore } from '../stores/confirmStore'
-import { useDriveStore } from '../stores/drive'
+import { useDriveStore, syncStatus } from '../stores/drive'
 import { usePaneStore } from '../stores/pane'
 import { useSyncQueueStore } from '../stores/syncQueue'
 import { openLocalImportDialog } from '../utils/fileImport'
@@ -341,11 +351,11 @@ const isSyncingAll = ref(false)
 const isPullingAll = ref(false)
 
 const localUnsyncedFiles = computed(() =>
-  drive.files.filter(f => f.syncStatus === 'local_unsynced')
+  drive.files.filter(f => f.syncStatus === syncStatus.local_unsynced || f.syncStatus === syncStatus.pending_move || f.syncStatus === syncStatus.pending_delete)
 )
 
 const remoteNewerFiles = computed(() =>
-  drive.files.filter(f => f.syncStatus === 'remote_newer')
+  drive.files.filter(f => f.syncStatus === syncStatus.remote_newer || f.syncStatus === syncStatus.conflict)
 )
 
 async function confirmSyncAll() {
@@ -557,15 +567,24 @@ async function proceedFolderImport() {
 }
 
 async function confirmDelete(file) {
-  if (!file.id.startsWith('local_') && !auth.isLoggedIn) {
-    alertStore.showAlert('클라우드에 동기화된 파일은 로그인 상태에서만 삭제할 수 있습니다.', '오프라인 삭제 불가')
-    return
-  }
+  const isOfflineCloudFile = !file.id.startsWith('local_') && !auth.isLoggedIn
 
   const isFolder = file.isFolder
-  let message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를)<br>삭제하면 Google Drive에서도 제거됩니다. 계속할까요?`
-  if (isFolder) {
-    message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 삭제됩니다.</span><br>정말 삭제하시겠습니까?`
+  let message
+  if (isOfflineCloudFile) {
+    // 오프라인: 안내 메시지 포함
+    if (isFolder) {
+      message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 삭제됩니다.</span><br><span style="font-size:12px;color:var(--text-muted)">📡 현재 오프라인 상태입니다. 로컬에서 즉시 삭제되고,<br>온라인 연결 시 클라우드에서도 자동 삭제됩니다.</span>`
+    } else {
+      message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를) 삭제합니다.<br><span style="font-size:12px;color:var(--text-muted)">📡 현재 오프라인 상태입니다. 로컬에서 즉시 삭제되고,<br>온라인 연결 시 클라우드에서도 자동 삭제됩니다.</span>`
+    }
+  } else {
+    // 온라인: 기존 메시지
+    if (isFolder) {
+      message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 삭제됩니다.</span><br>정말 삭제하시겠습니까?`
+    } else {
+      message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를)<br>삭제하면 Google Drive에서도 제거됩니다. 계속할까요?`
+    }
   }
 
   const ok = await confirmStore.show({
@@ -664,19 +683,26 @@ async function handleLogout() {
 
 const syncModalTitle = computed(() => {
   if (!syncTarget.value) return ''
-  if (syncTarget.value.syncStatus === 'local_unsynced') return '클라우드에 업로드 (Push)'
-  if (syncTarget.value.syncStatus === 'remote_newer') return '최신 내용 다운로드 (Pull)'
-  return '⚠️ 충돌 해결'
+  const s = syncTarget.value.syncStatus
+  if (s === syncStatus.local_unsynced || s === syncStatus.pending_move || s === syncStatus.pending_delete) return '클라우드에 업로드 (Push)'
+  if (s === syncStatus.remote_newer) return '최신 내용 다운로드 (Pull)'
+  if (s === syncStatus.remote_newer_moved) return '⚠️ 클라우드 최신 + 로컬 이동 충돌'
+  if (s === syncStatus.conflict) return '⚠️ 충돌 해결 필요'
+  return '동기화'
 })
 
 const syncModalText = computed(() => {
   if (!syncTarget.value) return ''
   const fname = `<strong style="color:var(--text-primary)">${displayName(syncTarget.value.name)}</strong>`
-  if (syncTarget.value.syncStatus === 'local_unsynced') {
+  const s = syncTarget.value.syncStatus
+  if (s === syncStatus.local_unsynced || s === syncStatus.pending_move || s === syncStatus.pending_delete) {
     return `${fname} 파일의 로컬 변경사항을 구글 드라이브에 안전하게 반영할까요?<br><span style="font-size:12px;color:var(--text-muted)">내 로컬 내용으로 클라우드를 덮어씁니다.</span>`
   }
-  if (syncTarget.value.syncStatus === 'remote_newer') {
+  if (s === syncStatus.remote_newer) {
     return `구글 드라이브에 ${fname}의 더 최신 버전이 있습니다.<br>내려받아 덮어쓰시겠습니까?<span style="font-size:12px;color:var(--warning)"><br>주의사항: 아직 저장하지 않은 현재 에디터 내용이 지워집니다!</span>`
+  }
+  if (s === syncStatus.remote_newer_moved) {
+    return `${fname} 파일이 <strong style="color:var(--warning)">오프라인 상태에서 이동</strong>되었는데,<br>구글 드라이브에도 <strong style="color:var(--warning)">새 내용</strong>이 있습니다.<br><span style="font-size:12px;color:var(--text-muted)">어떻게 처리하시겠습니까?</span>`
   }
   return `구글 드라이브의 내용과 내 로컬 기기의 내용이 서로 다르게 수정되었습니다.<br>어떻게 해결하시겠습니까?`
 })
@@ -692,9 +718,9 @@ async function doSyncAction(mode) {
   const fileId = syncTarget.value.id
   try {
     if (mode === 'normal') {
-      if (syncTarget.value.syncStatus === 'local_unsynced') {
+      if (syncTarget.value.syncStatus === syncStatus.local_unsynced || syncTarget.value.syncStatus === syncStatus.pending_move || syncTarget.value.syncStatus === syncStatus.pending_delete) {
         await drive.pushFile(syncTarget.value)
-      } else if (syncTarget.value.syncStatus === 'remote_newer') {
+      } else if (syncTarget.value.syncStatus === syncStatus.remote_newer || syncTarget.value.syncStatus === syncStatus.conflict) {
         await drive.pullFile(syncTarget.value)
         // 만약 열려있는 파일이라면 에디터 내용 리로드
         if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
@@ -723,6 +749,27 @@ async function doSyncAction(mode) {
       console.log('[Sync] duplicate 사본 저장 완료') // Added line
 
       // 원본은 클라우드 것으로 풀하기
+      await drive.pullFile(syncTarget.value)
+      if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
+      if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
+
+    } else if (mode === 'pull-and-move') {
+      // remote_newer_moved: 클라우드 내용 받기 + 내 이동 위치 유지
+      const targetFolderId = syncTarget.value.chapterId   // 내가 원하는 새 위치
+
+      // 1) Pull → Drive 원본 내용 받기 (chapterId가 클라우드 원위치로 덮어써짐)
+      await drive.pullFile(syncTarget.value)
+
+      // 2) 내가 원했던 위치로 다시 Move
+      await drive.moveFile(syncTarget.value.id, targetFolderId)
+
+      // 에디터 새로고침
+      if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
+      if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
+
+    } else if (mode === 'pull-revert-move') {
+      // remote_newer_moved: 클라우드 내용 받기 + 이동 취소 (원래 위치로 복원)
+      // pullFile이 클라우드의 원래 parents를 가져와 chapterId를 설정하므로 그냥 pull만 호출하면 됨
       await drive.pullFile(syncTarget.value)
       if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
       if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)

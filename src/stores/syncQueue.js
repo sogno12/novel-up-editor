@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { useDriveStore } from './drive'
+import { useDriveStore, syncStatus } from './drive'
 import { useLocalStore } from './local'
+
 
 // 백그라운드 구글 드라이브 업로드용 큐 (Concurrency Control & ID Swapping)
 export const useSyncQueueStore = defineStore('syncQueue', () => {
@@ -9,16 +10,24 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     const queue = ref([]) // 로컬 DB의 local_unsynced 파일들의 ID 목록
     const concurrencyLimit = 3
     let activeUploads = 0
+    const driveStore = useDriveStore()
 
     // 로컬 DB에서 대기 중인 파일들을 스캔하여 큐에 올림 (주로 앱 시작 시 호출)
     async function hydrateQueue() {
         const localStore = useLocalStore()
         const allFiles = await localStore.getAllFilesLocal()
-        queue.value = allFiles
-            .filter(f => f.syncStatus === 'local_unsynced')
-            .map(f => f.id)
+        const pending = allFiles.filter(f =>
+            [syncStatus.local_unsynced, syncStatus.pending_delete, syncStatus.pending_move].includes(f.syncStatus)
+        )
+        // 폴더(isFoloder=true, local_unsynced)를 먼저 처리 → 하위 파일 이동 시 부모 폴더 ID가 확정되어야 함
+        pending.sort((a, b) => {
+            const aIsFolder = a.isFolder ? 0 : 1
+            const bIsFolder = b.isFolder ? 0 : 1
+            return aIsFolder - bIsFolder
+        })
+        queue.value = pending.map(f => f.id)
 
-        console.log(`[SyncQueue] Hydrated ${queue.value.length} pending files.`)
+        console.log(`[SyncQueue] Hydrated ${queue.value.length} pending (folders first). unsynced=${pending.filter(f => f.syncStatus === syncStatus.local_unsynced).length}, del=${pending.filter(f => f.syncStatus === syncStatus.pending_delete).length}, move=${pending.filter(f => f.syncStatus === syncStatus.pending_move).length}`)
         if (queue.value.length > 0) processQueue()
     }
 
@@ -43,7 +52,6 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
         }
 
         isSyncing.value = true
-        const driveStore = useDriveStore()
 
         // Concurrency 한도까지 채워서 비동기 병렬 실행
         while (queue.value.length > 0 && activeUploads < concurrencyLimit) {
@@ -78,25 +86,47 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     // 개별 파일 처리 로직 (Decryption & ID Swapping)
     async function handleUpload(fileId, driveStore) {
         try {
-            // 🚨 [보안/예외 처리] 1. getFileLocal은 내부적으로 ephemeralPin을 사용해 완벽히 AES-256 복호화된 원문만 반환합니다.
             const localStore = useLocalStore()
             const file = await localStore.getFileLocal(fileId)
 
             if (!file) return true // 삭제되었거나 없는 경우 다음 큐 진행용으로 true 리턴
 
-            console.log(`[SyncQueue] Uploading: ${file.name}`)
+            // 폴더는 내용 업로드 대상 아니지만, 신규 생성(local_unsynced)이나 이동/삭제는 처리해야 함
+            if (file.isFolder && !['pending_move', 'pending_delete', 'local_unsynced'].includes(file.syncStatus)) return true
 
-            // pushFile 내부 로직을 통해 구글 API 호출:
-            // - file.content 에 담긴 복호화된 텍스트가 전송됨.
-            // - 신규 파일이면 POST, 아니면 PATCH.
-            // - driveStore 내에서 구글 응답(진짜 ID)을 받아오면 file.id 교체 (ID Swapping) 수행
-            // 이 작업을 위해 driveStore의 pushFile 함수는 로컬 ID 스와핑 처리를 지원해야 함 (drive.js 에서 수정 구역).
-            await driveStore.pushFile(file, true) // skipLogUpload = true 로 최적화
+            console.log(`[SyncQueue] Processing: ${file.name} (status=${file.syncStatus})`)
+
+            // 파일 상태에 따른 라우팅
+            if (file.syncStatus === 'pending_delete') {
+                // 클라우드 파일 지연 삭제 실행
+                await driveStore.deleteFileDirect(file.id)
+                console.log(`[SyncQueue] pending_delete 완료: ${file.name}`)
+            } else if (file.syncStatus === 'pending_move') {
+                // 대상 폴더가 아직 로컬(업로드 안됨)이면 폴더를 먼저 처리하고 현재 파일은 뒤로
+                if (file.chapterId && file.chapterId.startsWith('local_')) {
+                    const targetFolderId = file.chapterId
+                    console.warn(`[SyncQueue] pending_move: 대상 폴더(${targetFolderId})가 아직 로컬. 폴더 먼저 처리.`)
+                    // 폴더를 큐 맨 앞으로, 현재 파일은 큐의 뒤로
+                    if (!queue.value.includes(targetFolderId)) queue.value.unshift(targetFolderId)
+                    if (!queue.value.includes(file.id)) queue.value.push(file.id)
+                    return true
+                }
+                // 클라우드 파일 지연 이동 실행 (pushFile 내 pending_move 분기가 처리)
+                await driveStore.pushFile(file, true)
+                console.log(`[SyncQueue] pending_move 완료: ${file.name}`)
+            } else if (file.syncStatus === 'remote_newer_moved' || file.syncStatus === 'conflict') {
+                // 🛡️ [핵심 방어선] 충돌 관련 상태는 큐에서 자동 처리하면 안 됨. 스킵!
+                console.warn(`[SyncQueue] ${file.syncStatus} 상태는 자동 처리 불가. 수동 해결 대기: ${file.name}`)
+                return true // 다음 큐 진행을 위해 true 리턴
+            } else {
+                // 일반 업로드 (local_unsynced)
+                await driveStore.pushFile(file, true) // skipLogUpload = true 로 최적화
+            }
 
             return true // 정상 처리 완료
 
         } catch (e) {
-            console.error(`[SyncQueue] Failed to upload ${fileId}:`, e)
+            console.error(`[SyncQueue] Failed to process ${fileId}:`, e)
 
             // 🚨 [에러 핸들링] 2. 401 Token Expired 감지 시, 큐 루프 즉시 정지 및 Auth 모달 트리거
             if (e.message && (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED') || e.message.includes('동기화 로그인'))) {
@@ -123,6 +153,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     }
 
     return {
+        syncStatus,
         isSyncing,
         queue,
         hydrateQueue,

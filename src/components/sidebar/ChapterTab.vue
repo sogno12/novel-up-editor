@@ -30,9 +30,13 @@
 
         <!-- 1-Depth 폴더 구조 -->
         <template v-for="folder in visibleFolders" :key="folder.id">
-            <div class="folder-header" @click="toggleFolder(folder.id)" :class="{ active: openFolders[folder.id] }">
+            <!-- 폴더 헤더: 드롭 타겟 -->
+            <div class="folder-header" @click="toggleFolder(folder.id)"
+                :class="{ active: openFolders[folder.id], 'drag-over': dragOverFolderId === folder.id }"
+                @dragover.prevent="onFolderDragOver($event, folder.id)"
+                @dragleave="onFolderDragLeave($event, folder.id)" @drop.prevent="onDropToFolder($event, folder.id)">
                 <span class="folder-icon">{{ openFolders[folder.id] ? '📂' : '📁' }}</span>
-                <span class="folder-name">{{ folder.name }}</span>
+                <span class="folder-name">{{ folder.name }} [D:{{ folder.syncStatus }}]</span>
                 <span class="folder-count">({{ getFilesByFolder(folder.id).length }})</span>
                 <button class="btn-icon file-delete" @click.stop="$emit('delete-file', folder)"
                     :disabled="isDeletingId === folder.id" title="폴더 삭제">
@@ -46,20 +50,34 @@
                 <div v-if="getFilesByFolder(folder.id).length === 0" class="folder-empty">비어있음</div>
                 <div v-for="file in getFilesByFolder(folder.id)" :key="file.id" class="file-item file-indented"
                     :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }"
-                    @click="handleFileClick(file)">
-                    <input v-if="renamingId === file.id" :ref="el => { if (el) renameInputRef = el }"
-                        v-model="renameDraft" class="file-rename-input" @click.stop @keyup.enter="commitRename(file)"
-                        @keyup.esc="cancelRename" @blur="commitRename(file)" />
-                    <span v-else class="file-name">{{ displayName(file.name) }}</span>
-                    <span
-                        v-if="file.syncStatus === 'local_unsynced' || (auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict'))"
-                        class="sync-badge" :class="'status-' + file.syncStatus" @click.stop="$emit('sync-action', file)"
+                    draggable="true" @dragstart="onFileDragStart($event, file, renamingId, isLocked)"
+                    @dragend="onDragEnd" @click="handleFileClick(file)">
+                    <!-- 수정 모드: 이름 + 폴더 위치 동시 편집 -->
+                    <template v-if="renamingId === file.id">
+                        <div class="rename-row" @click.stop>
+                            <input :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft"
+                                class="file-rename-input" @keyup.enter="commitRename(file)" @keyup.esc="cancelRename" />
+                            <select v-model="renameFolderDraft" class="folder-select" @mousedown.stop>
+                                <option :value="null">— 최상단 (분류없음) —</option>
+                                <option v-for="f in visibleFolders" :key="f.id" :value="f.id">{{ f.name }}[D:{{
+                                    f.syncStatus }}]</option>
+                            </select>
+                            <button class="btn-icon rename-ok" @mousedown.prevent="commitRename(file)"
+                                title="확인">✔</button>
+                            <button class="btn-icon rename-cancel" @mousedown.prevent="cancelRename"
+                                title="취소">✕</button>
+                        </div>
+                    </template>
+                    <span v-else class="file-name">{{ displayName(file.name) }}[D:{{ file.syncStatus }}]</span>
+                    <span v-if="file.syncStatus && file.syncStatus !== syncStatus.synced" class="sync-badge"
+                        :class="'status-' + file.syncStatus" @click.stop="$emit('sync-action', file)"
                         :title="getSyncTitle(file.syncStatus)">
                         {{ getSyncIcon(file.syncStatus) }}
                     </span>
-                    <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
-                    <button class="btn-icon file-delete" @click.stop="$emit('delete-file', file)"
-                        :disabled="isDeletingId === file.id" title="삭제">
+                    <button v-if="renamingId !== file.id" class="btn-icon file-rename" @click.stop="startRename(file)"
+                        title="수정">✎</button>
+                    <button v-if="renamingId !== file.id" class="btn-icon file-delete"
+                        @click.stop="$emit('delete-file', file)" :disabled="isDeletingId === file.id" title="삭제">
                         <span v-if="isDeletingId === file.id" class="spin" style="font-size:10px">⟳</span>
                         <span v-else>✕</span>
                     </button>
@@ -67,22 +85,39 @@
             </div>
         </template>
 
+        <!-- 루트 드롭존: 폴더에서 쿠네 Root로 이동 -->
+        <div class="root-drop-zone" :class="{ 'drag-over': dragOverFolderId === '__root__', 'is-dragging': isDragging }"
+            @dragover.prevent="onFolderDragOver('__root__')" @dragleave="onFolderDragLeave('__root__')"
+            @drop.prevent="onDropToFolder($event, null)">
+            ↓ 본문(루트)로 이동
+        </div>
+
         <!-- Root level files -->
         <div v-for="file in uncategorizedFiles" :key="file.id" class="file-item"
-            :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }"
-            @click="handleFileClick(file)">
-            <input v-if="renamingId === file.id" :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft"
-                class="file-rename-input" @click.stop @keyup.enter="commitRename(file)" @keyup.esc="cancelRename"
-                @blur="commitRename(file)" />
-            <span v-else class="file-name">{{ displayName(file.name) }}</span>
-            <span
-                v-if="file.syncStatus === 'local_unsynced' || (auth.isLoggedIn && (file.syncStatus === 'remote_newer' || file.syncStatus === 'conflict'))"
-                class="sync-badge" :class="'status-' + file.syncStatus" @click.stop="$emit('sync-action', file)"
+            :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }" draggable="true"
+            @dragstart="onFileDragStart($event, file)" @dragend="onDragEnd" @click="handleFileClick(file)">
+            <!-- 수정 모드: 이름 + 폴더 위치 동시 편집 -->
+            <template v-if="renamingId === file.id">
+                <div class="rename-row" @click.stop>
+                    <input :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft" class="file-rename-input"
+                        @keyup.enter="commitRename(file)" @keyup.esc="cancelRename" />
+                    <select v-model="renameFolderDraft" class="folder-select" @mousedown.stop>
+                        <option :value="null">— 최상단 (분류없음) —</option>
+                        <option v-for="f in visibleFolders" :key="f.id" :value="f.id">{{ f.name }}</option>
+                    </select>
+                    <button class="btn-icon rename-ok" @mousedown.prevent="commitRename(file)" title="확인">✔</button>
+                    <button class="btn-icon rename-cancel" @mousedown.prevent="cancelRename" title="취소">✕</button>
+                </div>
+            </template>
+            <span v-else class="file-name">{{ displayName(file.name) }} [D:{{ file.syncStatus }}]</span>
+            <span v-if="file.syncStatus && file.syncStatus !== syncStatus.synced" class="sync-badge"
+                :class="'status-' + file.syncStatus" @click.stop="$emit('sync-action', file)"
                 :title="getSyncTitle(file.syncStatus)">
                 {{ getSyncIcon(file.syncStatus) }}
             </span>
-            <button class="btn-icon file-rename" @click.stop="startRename(file)" title="파일명 수정">✎</button>
-            <button class="btn-icon file-delete" @click.stop="$emit('delete-file', file)"
+            <button v-if="renamingId !== file.id" class="btn-icon file-rename" @click.stop="startRename(file)"
+                title="수정">✎</button>
+            <button v-if="renamingId !== file.id" class="btn-icon file-delete" @click.stop="$emit('delete-file', file)"
                 :disabled="isDeletingId === file.id" title="삭제">
                 <span v-if="isDeletingId === file.id" class="spin" style="font-size:10px">⟳</span>
                 <span v-else>✕</span>
@@ -150,9 +185,10 @@
 <script setup>
 import { ref, computed, nextTick } from 'vue'
 import { useAuthStore } from '../../stores/auth'
-import { useDriveStore } from '../../stores/drive'
+import { useDriveStore, syncStatus } from '../../stores/drive'
 import { usePaneStore } from '../../stores/pane'
 import { useSyncQueueStore } from '../../stores/syncQueue'
+import { useDragAndDrop } from '../../composables/useDragAndDrop'
 
 const emit = defineEmits(['delete-file', 'sync-action', 'prev', 'next'])
 
@@ -197,46 +233,73 @@ function toggleFolder(folderId) {
 function displayName(name) { return name.replace(/\.md$/, '') }
 
 function getSyncIcon(status) {
-    if (status === 'local_unsynced') return '☁️⬆️'
-    if (status === 'remote_newer') return '☁️⬇️'
-    if (status === 'conflict') return '⚠️'
+    if (status === syncStatus.local_unsynced || status === syncStatus.pending_move || status === syncStatus.pending_delete) return '☁️⬆️'
+    else if (status === syncStatus.remote_newer) return '☁️⬇️'
+    else if (status === syncStatus.conflict || status === syncStatus.remote_newer_moved) return '⚠️'
     return ''
 }
 function getSyncTitle(status) {
-    if (status === 'local_unsynced') return '클라우드로 업로드 대기중'
-    if (status === 'remote_newer') return '클라우드에 새 버전 있음'
-    if (status === 'conflict') return '충돌 발생! (양쪽 모두 수정됨)'
+    if (status === syncStatus.local_unsynced) return '클라우드로 업로드 대기중'
+    else if (status === syncStatus.remote_newer) return '클라우드에 새 버전 있음'
+    else if (status === syncStatus.conflict) return '충돌 발생! (양쪽 모두 수정됨)'
+    else if (status === syncStatus.remote_newer_moved) return '클라우드 최신 + 로컬 위치 변경 충돌'
+    else if (status === syncStatus.pending_move) return '클라우드로 이동 대기중'
+    else if (status === syncStatus.pending_delete) return '클라우드에서 삭제 대기중'
     return '동기화됨'
 }
 
-// ─── 파일명 인라인 수정 ───
+// ─── 드래그 앤 드롭 (컴포저블 사용) ───
+const { dragOverFolderId, isDragging, onFileDragStart, onDragEnd, onFolderDragOver, onFolderDragLeave, onDropToFolder } = useDragAndDrop(drive)
+
+// ─── 파일명 + 위치 인라인 수정 ───
 const renamingId = ref(null)
 const renameDraft = ref('')
+const renameFolderDraft = ref(null)  // 수정 중 선택된 폴더 ID
 let renameInputRef = null
+let isCommitting = false  // blur/mousedown 중복 커밋 방지
 
 function startRename(file) {
     if (isLocked.value) return
+    isCommitting = false
     renamingId.value = file.id
     renameDraft.value = displayName(file.name)
+    renameFolderDraft.value = file.chapterId || null  // 현재 폴더 초기값
     nextTick(() => renameInputRef?.select())
 }
 
 async function commitRename(file) {
-    if (renamingId.value !== file.id) return
+    if (renamingId.value !== file.id || isCommitting) return
+    isCommitting = true
     renamingId.value = null
+
     const newName = renameDraft.value.trim()
-    if (!newName || newName === displayName(file.name)) return
-    await drive.renameFile(file.id, newName)
-    const updatedName = newName.endsWith('.md') ? newName : newName + '.md'
-    if (pane.leftPane.currentFile?.id === file.id) {
-        pane.leftPane.currentFile = { ...pane.leftPane.currentFile, name: updatedName }
+    const newFolderId = renameFolderDraft.value  // null = 최상단
+    const oldFolderId = file.chapterId || null
+
+    // 이름 변경
+    if (newName && newName !== displayName(file.name)) {
+        await drive.renameFile(file.id, newName)
+        const updatedName = newName.endsWith('.md') ? newName : newName + '.md'
+        if (pane.leftPane.currentFile?.id === file.id) {
+            pane.leftPane.currentFile = { ...pane.leftPane.currentFile, name: updatedName }
+        }
+        if (pane.rightPane.currentFile?.id === file.id) {
+            pane.rightPane.currentFile = { ...pane.rightPane.currentFile, name: updatedName }
+        }
     }
-    if (pane.rightPane.currentFile?.id === file.id) {
-        pane.rightPane.currentFile = { ...pane.rightPane.currentFile, name: updatedName }
+
+    // 폴더 위치 변경
+    if (newFolderId !== oldFolderId) {
+        await drive.moveFile(file.id, newFolderId)
     }
+
+    isCommitting = false
 }
 
 function cancelRename() { renamingId.value = null }
+
+// ─── 드래그 앤 드롭 (컴포저블 사용) ───
+// useDragAndDrop()에서 처리하므로 삭제
 
 async function handleFileClick(file) {
     if (isLocked.value) return
@@ -379,6 +442,15 @@ async function createFile() {
     background: var(--bg-base);
 }
 
+/* 드래그 중 파일 아이템 커서 */
+.file-item[draggable="true"] {
+    cursor: grab;
+}
+
+.file-item[draggable="true"]:active {
+    cursor: grabbing;
+}
+
 .folder-empty {
     padding: 8px 16px;
     font-size: 12px;
@@ -463,6 +535,55 @@ async function createFile() {
     outline: none;
     min-width: 0;
     font-family: inherit;
+}
+
+/* 수정 모드 행 (이름 input + 폴더 select + 버튼) */
+.rename-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    padding: 2px 0;
+}
+
+.folder-select {
+    background: var(--bg-base);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    padding: 2px 4px;
+    outline: none;
+    cursor: pointer;
+    max-width: 90px;
+    flex-shrink: 0;
+}
+
+.folder-select:focus {
+    border-color: var(--accent);
+}
+
+.rename-ok {
+    font-size: 12px;
+    color: var(--accent);
+    flex-shrink: 0;
+    padding: 2px 4px;
+}
+
+.rename-cancel {
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    padding: 2px 4px;
+}
+
+.rename-ok:hover {
+    color: var(--accent-soft);
+}
+
+.rename-cancel:hover {
+    color: var(--danger);
 }
 
 .sync-badge {

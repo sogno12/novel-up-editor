@@ -7,6 +7,17 @@ import { useSyncQueueStore } from './syncQueue'
 const BASE = 'https://www.googleapis.com/drive/v3'
 const UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3'
 
+// 파일 동기화 상태 상수 (모듈 레벨 export — 다른 파일에서 import 가능)
+export const syncStatus = {
+    synced: 'synced',                           // 동기화 완료
+    local_unsynced: 'local_unsynced',           // 로컬에만 있는 파일
+    remote_newer: 'remote_newer',               // 클라우드에 더 최신 버전 있음
+    conflict: 'conflict',                       // 양쪽 모두 수정됨 (충돌)
+    pending_move: 'pending_move',               // 오프라인 이동 대기 → 온라인 시 Drive PATCH
+    pending_delete: 'pending_delete',           // 오프라인 삭제 대기 → 온라인 시 Drive DELETE
+    remote_newer_moved: 'remote_newer_moved',   // 클라우드에 새 내용 + 로컬에서 위치 변경 (주의필요)
+}
+
 export const useDriveStore = defineStore('drive', () => {
     const novels = ref([])       // 소설 목록 (서브폴더들)
     const files = ref([])        // 현재 선택된 소설의 화 목록
@@ -380,27 +391,27 @@ export const useDriveStore = defineStore('drive', () => {
                         chapterName: cFile.chapterName || null,
                         isSetting: cFile.isSetting || false,
                         localModified: 0,
-                        syncStatus: 'remote_newer'
+                        syncStatus: syncStatus.remote_newer
                     }
                     await localStore.saveFileLocal(newMetaFile)
                     updatedUiFiles.push(newMetaFile)
                 } else {
                     const localTime = lFile.localModified || 0
 
-                    if (lFile.syncStatus === 'synced' && cloudTime > localTime) {
+                    if (lFile.syncStatus === syncStatus.synced && cloudTime > localTime) {
                         // 로컬 변경이 없었는데 밖에서 업데이트됨
-                        lFile.syncStatus = 'remote_newer'
+                        lFile.syncStatus = syncStatus.remote_newer
                         await localStore.saveFileLocal(lFile)
                     }
 
                     // 이름 변경 연동
-                    if (lFile.name !== cFile.name && lFile.syncStatus === 'synced') {
+                    if (lFile.name !== cFile.name && lFile.syncStatus === syncStatus.synced) {
                         lFile.name = cFile.name
                         await localStore.saveFileLocal(lFile)
                     }
 
                     // 폴더 이동 연동
-                    if (lFile.chapterId !== cFile.chapterId && lFile.syncStatus === 'synced') {
+                    if (lFile.chapterId !== cFile.chapterId && lFile.syncStatus === syncStatus.synced) {
                         lFile.chapterId = cFile.chapterId || null
                         lFile.chapterName = cFile.chapterName || null
                         lFile.isSetting = cFile.isSetting || false
@@ -621,36 +632,209 @@ export const useDriveStore = defineStore('drive', () => {
 
     async function deleteFile(fileId) {
         const auth = useAuthStore()
+        const localStore = useLocalStore()
 
-        // [삭제 연동] 구글 드라이브 리모트 삭제 (오프라인/로컬 파일이 아닐 경우)
-        if (!fileId.startsWith('local_')) {
-            if (!auth.isLoggedIn) {
-                throw new Error("동기화 로그인이 필요합니다.")
-            }
-            if (auth.isExpired) {
-                auth.expireSession()
-                auth.login()
-                throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
-            }
+        const isLocalOnly = fileId.startsWith('local_')
+        const isOnline = auth.isLoggedIn && !auth.isExpired
 
-            try {
-                await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
-                console.log(`[Drive] Deleted remote file: ${fileId}`)
-            } catch (e) {
-                console.error('[Drive] Failed to delete remote file:', e)
-                if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
+        if (!isLocalOnly) {
+            if (isOnline) {
+                // ✅ 온라인: 즉시 클라우드 삭제
+                if (auth.isExpired) {
                     auth.expireSession()
                     auth.login()
                     throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
                 }
-                throw e // 에러 시 로컬 삭제 중단
+                try {
+                    await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
+                    console.log(`[Drive] Deleted remote file: ${fileId}`)
+                } catch (e) {
+                    console.error('[Drive] Failed to delete remote file:', e)
+                    if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
+                        auth.expireSession()
+                        auth.login()
+                        throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
+                    }
+                    throw e
+                }
+                // 온라인 삭제 성공 후 로컬도 삭제
+                await localStore.deleteFileLocal(fileId)
+            } else {
+                // 🔴 오프라인: 지연 삭제 마킹 (pending_delete)
+                const lFile = await localStore.getFileLocal(fileId)
+                if (lFile) {
+                    lFile.syncStatus = 'pending_delete'
+                    await localStore.saveFileLocal(lFile)
+                    console.log(`[Drive] 오프라인 삭제 예약: ${fileId} → pending_delete`)
+                }
+                // UI에서만 즉시 숨김 (로컬 DB 레코드는 유지하여 온라인 복귀 시 실제 삭제)
+                files.value = files.value.filter(f => f.id !== fileId)
+                return
+            }
+        } else {
+            // local_ 파일: 로컬에만 존재하므로 바로 삭제
+            await localStore.deleteFileLocal(fileId)
+        }
+
+        files.value = files.value.filter(f => f.id !== fileId)
+    }
+
+    // [내부 전용] 클라우드 파일만 즉시 삭제 (syncQueue에서 pending_delete 처리 시 호출)
+    async function deleteFileDirect(fileId) {
+        const localStore = useLocalStore()
+        try {
+            await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
+            console.log(`[Drive] deleteFileDirect: 클라우드 삭제 완료 ${fileId}`)
+        } catch (e) {
+            // 404 = 이미 삭제됨 → 정상 처리
+            if (e.message && (e.message.includes('404') || e.message.includes('notFound'))) {
+                console.warn(`[Drive] deleteFileDirect: 이미 삭제되어 있음 (404) ${fileId}`)
+            } else {
+                throw e
+            }
+        }
+        await localStore.deleteFileLocal(fileId)
+        files.value = files.value.filter(f => f.id !== fileId)
+    }
+
+    /**
+     * 파일 또는 폴더의 위치를 이동합니다 (다른 폴더 또는 루트).
+     * [핵심 로직]
+     * 1. 유효성 검사: 존재 여부 확인 및 설정/일반 파일 간의 폴더 교차 이동 방지.
+     * 2. 상태 체크: 'conflict' 상태인 파일은 정합성을 위해 이동을 차단함.
+     * 3. 온라인 처리 (클라우드 파일):
+     * - 'remote_newer'인 경우 데이터 유실 방지를 위해 Pull-Before-Move 수행.
+     * - Google Drive API(PATCH)를 호출하여 부모 폴더(parents)를 즉시 교체.
+     * 4. 오프라인/로컬 처리:
+     * - 클라우드 파일: 'pending_move' 또는 'remote_newer_moved' 상태로 마킹하여 지연 동기화 예약.
+     * - 로컬 전용 파일: 위치 정보만 수정하고 'local_unsynced' 유지.
+     * 5. 후처리: 로컬 DB(IndexedDB) 저장 및 메모리(files.value) 즉시 갱신.
+     * @param {string} fileId - 이동할 파일/폴더의 ID
+     * @param {string|null} newChapterId - 대상 폴더 ID (Root 이동 시 null)
+    */
+    async function moveFile(fileId, newChapterId) {
+        const auth = useAuthStore()
+        const localStore = useLocalStore()
+
+        const lFile = await localStore.getFileLocal(fileId)
+        if (!lFile) {
+            console.warn(`[Drive] moveFile: 파일을 찾을 수 없음 ${fileId}`)
+            return
+        }
+
+        // 유효성 검사: isSetting 파일은 설정 폴더(isSetting) or Root 로만 이동 가능
+        if (lFile.isSetting && newChapterId) {
+            const targetFolder = files.value.find(f => f.id === newChapterId && f.isFolder)
+            if (targetFolder && !targetFolder.isSetting) {
+                console.warn(`[Drive] moveFile: 설정 파일은 설정 폴더로만 이동 가능합니다.`)
+                return
+            }
+        }
+        // 반대: 일반 파일은 일반 폴더 or Root 로만 이동 가능
+        else if (!lFile.isSetting && newChapterId) {
+            const targetFolder = files.value.find(f => f.id === newChapterId && f.isFolder)
+            if (targetFolder && targetFolder.isSetting) {
+                console.warn(`[Drive] moveFile: 일반 파일은 설정 폴더로 이동 불가합니다.`)
+                return
             }
         }
 
-        // 로컬 DB 삭제
-        const localStore = useLocalStore()
-        await localStore.deleteFileLocal(fileId)
-        files.value = files.value.filter(f => f.id !== fileId)
+        const oldChapterId = lFile.chapterId || null
+        const isOnline = auth.isLoggedIn && !auth.isExpired
+        const isCloudFile = !fileId.startsWith('local_')
+        // 대상 폴더가 아직 로컬 전용이면(Drive에 없음) 온라인이어도 API 호출 불가
+        const isTargetFolderLocal = newChapterId && newChapterId.startsWith('local_')
+        const currentStatus = lFile.syncStatus
+
+        // ❌ conflict 상태 파일은 이동 차단 (충돌 해결 먼저)
+        if (currentStatus === syncStatus.conflict) {
+            const { useAlertStore } = await import('./alertStore')
+            useAlertStore().showAlert(
+                '충돌 상태인 파일은 이동할 수 없습니다.\n먼저 충돌을 해결해 주세요.',
+                '파일 이동 불가'
+            )
+            return
+        }
+
+        if (isOnline && isCloudFile && !isTargetFolderLocal) {
+            // 클라우드에 새 내용이 있는 채로 이동하면 내용을 먼저 Pull (Pull-Before-Move)
+            if (currentStatus === syncStatus.remote_newer) {
+                console.log(`[Drive] moveFile: remote_newer → Pull-Before-Move 실행`)
+                await pullFile(lFile)
+                // pullFile 이후 chapterId가 클라우드의 원래 위치로 덮어써집니다.
+                // 이동은 pull 이후에도 진행하도록 아래 코드를 계속 실행.
+            }
+            try {
+                // 새 부모 결정
+                let newParentId = newChapterId
+                if (!newParentId) {
+                    // Root 이동: 소설 폴더가 부모
+                    if (lFile.isSetting) {
+                        // 설정 Root = _Settings 폴더
+                        const sf = files.value.find(f => f.isFolder && f.name === '_Settings' && f.novelId === lFile.novelId)
+                        newParentId = sf ? sf.id : lFile.novelId
+                    } else {
+                        newParentId = currentNovel.value?.id || lFile.novelId
+                    }
+                }
+
+                let removeParentId = oldChapterId
+                // oldChapterId가 local_folder라면 removeParentId를 로컬에서만 처리, drive 처리 불필요
+                if (oldChapterId && oldChapterId.startsWith('local_')) {
+                    removeParentId = null
+                }
+                if (!removeParentId) {
+                    // 이전 위치가 Root였을 경우
+                    if (lFile.isSetting) {
+                        const sf = files.value.find(f => f.isFolder && f.name === '_Settings' && f.novelId === lFile.novelId)
+                        removeParentId = sf ? sf.id : lFile.novelId
+                    } else {
+                        removeParentId = currentNovel.value?.id || lFile.novelId
+                    }
+                }
+
+                await fetchWithAuth(
+                    `${BASE}/files/${fileId}?addParents=${newParentId}&removeParents=${removeParentId}&fields=id,parents`,
+                    { method: 'PATCH', body: JSON.stringify({}) }
+                )
+                console.log(`[Drive] moveFile: 클라우드 이동 완료 ${fileId} → ${newParentId}`)
+
+                lFile.chapterId = newChapterId
+                lFile.syncStatus = syncStatus.synced
+
+            } catch (e) {
+                console.error('[Drive] moveFile 클라우드 이동 실패:', e)
+                if (e.message && (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED'))) {
+                    auth.isExpired = true
+                }
+                throw e
+            }
+        } else {
+            // 🔴 오프라인 or 로컬 전용 파일: 지연 이동 마킹
+            lFile.chapterId = newChapterId
+            if (isCloudFile) {
+                if (currentStatus === syncStatus.remote_newer) {
+                    // 클라우드에 새 내용 + 로컬 위치 변경 → remote_newer_moved
+                    lFile.syncStatus = syncStatus.remote_newer_moved
+                    lFile.pendingRemoveParentId = oldChapterId
+                    console.log(`[Drive] moveFile: 오프라인 remote_newer 이동 → remote_newer_moved ${fileId}`)
+                } else {
+                    lFile.syncStatus = syncStatus.pending_move
+                    lFile.pendingRemoveParentId = oldChapterId  // 이전 부모 ID 보존 (Drive PATCH 시 필요)
+                    console.log(`[Drive] moveFile: 오프라인 이동 예약 ${fileId} → chapterId=${newChapterId}`)
+                }
+            } else {
+                lFile.syncStatus = syncStatus.local_unsynced
+            }
+        }
+
+        await localStore.saveFileLocal(lFile)
+
+        // 메모리(files.value) 즉시 반영 → computed 자동 재계산
+        const idx = files.value.findIndex(f => f.id === fileId)
+        if (idx !== -1) {
+            files.value[idx] = { ...files.value[idx], chapterId: newChapterId }
+        }
     }
 
     async function deleteNovel(novelId) {
@@ -838,9 +1022,44 @@ export const useDriveStore = defineStore('drive', () => {
                     console.log(`[Drive] File ID Swapped: ${oldId} -> ${file.id}`)
                 }
             } else {
-                // 기존 폴더면 내용 PATCH를 건너뛰거나 메타데이터 갱신(Name)만 할 수 있습니다. (여기서는 단순 PATCH)
-                // 파일일 때만 내용 덮어쓰기
-                if (!file.isFolder) {
+                // 기존 클라우드 파일 업데이트
+
+                if (file.syncStatus === 'pending_move') {
+                    // 🔀 pending_move: 부모 폴더 변경 (addParents/removeParents)
+                    let newParentId = file.chapterId
+                    if (!newParentId) {
+                        if (file.isSetting) {
+                            const localStore = useLocalStore()
+                            const allLocal = await localStore.getAllFilesLocal()
+                            const sf = allLocal.find(f => f.isFolder && f.name === '_Settings' && f.novelId === file.novelId)
+                            newParentId = sf ? sf.id : file.novelId
+                        } else {
+                            newParentId = currentNovel.value?.id || file.novelId
+                        }
+                    }
+
+                    let removeParentId = file.pendingRemoveParentId
+                    if (!removeParentId) {
+                        if (file.isSetting) {
+                            const localStore = useLocalStore()
+                            const allLocal = await localStore.getAllFilesLocal()
+                            const sf = allLocal.find(f => f.isFolder && f.name === '_Settings' && f.novelId === file.novelId)
+                            removeParentId = sf ? sf.id : file.novelId
+                        } else {
+                            removeParentId = currentNovel.value?.id || file.novelId
+                        }
+                    }
+
+                    await fetchWithAuth(
+                        `${BASE}/files/${file.id}?addParents=${newParentId}&removeParents=${removeParentId}&fields=id,parents`,
+                        { method: 'PATCH', body: JSON.stringify({}) }
+                    )
+                    console.log(`[Drive] pushFile(pending_move): 클라우드 이동 완료 ${file.id}`)
+                    // 임시 필드 정리
+                    delete file.pendingRemoveParentId
+
+                } else if (!file.isFolder) {
+                    // 일반 내용 업데이트 (기존 로직)
                     const mimeType = file.name.endsWith('.json') ? 'application/json' : 'text/markdown'
                     await fetchWithAuth(`${UPLOAD_BASE}/files/${file.id}?uploadType=media`, {
                         method: 'PATCH',
@@ -851,7 +1070,7 @@ export const useDriveStore = defineStore('drive', () => {
             }
 
             file.content = freshContent
-            file.syncStatus = 'synced'
+            file.syncStatus = syncStatus.synced
             file.localModified = Date.now()
             await localStore.saveFileLocal(file)
 
@@ -893,7 +1112,7 @@ export const useDriveStore = defineStore('drive', () => {
             }
 
             file.content = content
-            file.syncStatus = 'synced'
+            file.syncStatus = syncStatus.synced
             file.localModified = Date.now()
 
             await localStore.saveFileLocal(file)
@@ -989,11 +1208,12 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     return {
+        syncStatus,
         novels, files, rootFolderId, currentNovel,
         isLoading, isLoadingFiles, error,
         listNovels, listNovelsLocal, listNovelsRemote, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
-        updateFile, pushFile, pullFile, deleteFile, deleteNovel, renameFile,
+        updateFile, pushFile, pullFile, deleteFile, deleteFileDirect, deleteNovel, renameFile, moveFile,
         getOrCreateLogFile, readLogFile, updateLogFile, resetStore,
         enqueueImportedFiles,
         _dumpLocalFileTree  // 진단용 export
