@@ -189,6 +189,18 @@
       <button class="scroll-float-btn" @click="scrollToBottom" :disabled="!showScrollBottom" title="맨 아래로">↓</button>
     </div>
 
+    <!-- 다음 편 이동 배너 -->
+    <Transition name="next-banner">
+      <div v-if="showNextBanner && nextFile" class="next-episode-banner">
+        <div class="next-banner-label">다음 편 → <strong>{{ displayName(nextFile.name) }}</strong></div>
+        <div class="next-banner-actions">
+          <button v-if="pane.isDirty" class="next-btn save" @click="goToNextEpisode(true)">💾 저장 후 이동</button>
+          <button class="next-btn move" @click="goToNextEpisode(false)">이동</button>
+          <button class="next-btn cancel" @click="showNextBanner = false">취소</button>
+        </div>
+      </div>
+    </Transition>
+
     <!-- 패널 하단 글자수 -->
     <div class="status-bar" v-if="pane.currentFile">
       <!-- Save status -->
@@ -271,12 +283,47 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleOutsideCli
 const showScrollTop = ref(false)
 const showScrollBottom = ref(false)
 
+// ─── 다음 편 이동 ───
+const showNextBanner = ref(false)
+let nextBannerTimer = null
+
+const currentFileIdx = computed(() =>
+  drive.files.findIndex(f => f.id === props.pane.currentFile?.id)
+)
+const nextFile = computed(() => {
+  const idx = currentFileIdx.value
+  if (idx < 0 || idx >= drive.files.length - 1) return null
+  return drive.files[idx + 1]
+})
+
 function onScroll() {
   const el = scrollRef.value
   if (!el) return
   const { scrollTop, scrollHeight, clientHeight } = el
   showScrollTop.value = scrollTop > 80
   showScrollBottom.value = scrollTop < scrollHeight - clientHeight - 80
+
+  // 바닥 도달 감지 → 다음 편 배너 표시
+  const atBottom = scrollHeight - scrollTop - clientHeight < 30
+  if (atBottom && nextFile.value) {
+    if (!showNextBanner.value) {
+      showNextBanner.value = true
+    }
+    // 타이머 리셋: 바닥에서 벗어나면 4초 뒤 자동 숨김
+    clearTimeout(nextBannerTimer)
+  } else if (showNextBanner.value) {
+    clearTimeout(nextBannerTimer)
+    nextBannerTimer = setTimeout(() => { showNextBanner.value = false }, 4000)
+  }
+}
+
+async function goToNextEpisode(save = false) {
+  if (!nextFile.value) return
+  if (save && pane.isDirty) {
+    await props.pane.saveFile()
+  }
+  showNextBanner.value = false
+  await storePane.openInActive(nextFile.value)
 }
 
 function scrollToTop() {
@@ -490,6 +537,9 @@ watch(() => props.pane.currentFile, (newFile, oldFile) => {
   if (newFile && (!oldFile || newFile.id !== oldFile.id) && !props.pane.isLoadingFile) {
     nextTick(() => {
       initSession(props.pane.content)
+      // 다른 파일 선택 시 스크롤을 맨 위로 리셋
+      if (scrollRef.value) scrollRef.value.scrollTop = 0
+      showNextBanner.value = false
     })
   }
 }, { immediate: true })
@@ -551,7 +601,7 @@ watch(() => props.pane.saveStatus, (newStatus, oldStatus) => {
 const statusLabel = computed(() => ({
   saved: '로컬에 저장됨 ✓',
   saving: '로컬 저장 중...',
-  unsaved: '미저장 변경사항',
+  unsaved: '미저장 변경사항', // pane.isDirty === true
   error: '로컬 저장 실패 ✗',
 }[props.pane.saveStatus] || ''))
 
@@ -1011,6 +1061,94 @@ function displayName(name) { return name?.replace(/\.md$/, '') || '' }
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
+}
+
+/* 다음 편 이동 배너 */
+.next-episode-banner {
+  position: absolute;
+  bottom: calc(var(--statusbar-h, 28px) + 12px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  background: var(--bg-elevated);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  z-index: 25;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  max-width: 92%;
+}
+
+.next-banner-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.next-banner-label strong {
+  color: var(--text-primary);
+}
+
+.next-banner-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.next-btn {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.next-btn.save {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+
+.next-btn.save:active {
+  transform: scale(0.96);
+}
+
+.next-btn.move {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+
+.next-btn.move:active {
+  background: var(--bg-surface);
+}
+
+.next-btn.cancel {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.next-btn.cancel:active {
+  color: var(--text-primary);
+}
+
+.next-banner-enter-active,
+.next-banner-leave-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.next-banner-enter-from,
+.next-banner-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(10px);
 }
 
 /* 에디터 스크롤 */
