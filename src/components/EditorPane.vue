@@ -331,11 +331,23 @@ function onInput(e) {
 }
 
 // textarea를 내용 높이만큼 자동으로 늘림 → 스크롤은 부모 .pane-scroll이 담당
+// iOS: height 리셋 시 textarea가 순간 줄어들며 부모 scrollTop이 0으로 튕기는 것을 방지
 function resizeTextarea() {
   const ta = textareaRef.value
+  const scrollEl = scrollRef.value
   if (!ta) return
-  ta.style.height = 'auto'
-  ta.style.height = ta.scrollHeight + 'px'
+
+  // 스크롤 위치를 rAF 요청 전에 캡처 (가장 정확)
+  const savedTop = scrollEl ? scrollEl.scrollTop : 0
+
+  // 브라우저가 다음 화면을 그리기 직전에 모든 레이아웃 변경을 한 프레임에 묶음
+  requestAnimationFrame(() => {
+    ta.style.overflow = 'hidden'
+    ta.style.height = '0px'
+    ta.style.height = ta.scrollHeight + 'px'
+    ta.style.overflow = ''
+    if (scrollEl) scrollEl.scrollTop = savedTop
+  })
 }
 
 // 외부에서 content가 바뀔 때(파일 열기 등) textarea 동기화 + 리사이즈
