@@ -59,23 +59,44 @@ export const useDriveStore = defineStore('drive', () => {
         return res
     }
 
-    async function findOrCreateRootFolder() {
-        const name = import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp'
-        const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-        const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name)`)
+    // 🔒 Race Condition 방어: 동시 호출 시 한 번만 실행되도록 Promise 캐싱
+    let _findRootPromise = null
 
-        const data = await res.json()
-        if (data.files && data.files.length > 0) {
-            rootFolderId.value = data.files[0].id
-            return rootFolderId.value
-        }
-        const createRes = await fetchWithAuth(`${BASE}/files`, {
-            method: 'POST',
-            body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
-        })
-        const folder = await createRes.json()
-        rootFolderId.value = folder.id
-        return folder.id
+    async function findOrCreateRootFolder() {
+        // 1. 이미 메모리에 ID가 있다면 즉시 반환
+        if (rootFolderId.value) return rootFolderId.value
+
+        // 2. 이미 누군가 폴더를 찾거나 만드는 중이라면 그 약속(Promise)에 합류
+        if (_findRootPromise) return _findRootPromise
+
+        _findRootPromise = (async () => {
+            try {
+                const name = import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp'
+                const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
+                // createdTime 정렬: 가장 오래된(원본) 폴더를 우선 사용
+                const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=createdTime`)
+
+                const data = await res.json()
+                if (data.files && data.files.length > 0) {
+                    if (data.files.length > 1) {
+                        console.warn(`[Drive] ⚠️ "${name}" 루트 폴더가 ${data.files.length}개 발견됨! 가장 오래된 폴더를 사용합니다:`, data.files.map(f => `${f.name}(${f.id.slice(0, 12)}, created=${f.createdTime})`))
+                    }
+                    rootFolderId.value = data.files[0].id
+                } else {
+                    const createRes = await fetchWithAuth(`${BASE}/files`, {
+                        method: 'POST',
+                        body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
+                    })
+                    const folder = await createRes.json()
+                    rootFolderId.value = folder.id
+                }
+                return rootFolderId.value
+            } finally {
+                _findRootPromise = null // 작업 완료 후 초기화
+            }
+        })()
+
+        return _findRootPromise
     }
 
     // [초고속 로딩 지원] 오프라인 퍼스트 소설 목록 로딩 (로컬 DB 전용)
@@ -265,6 +286,13 @@ export const useDriveStore = defineStore('drive', () => {
             const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,mimeType,modifiedTime,size)&orderBy=name&pageSize=500`)
             const data = await res.json()
             const cloudItems = (data.files || [])
+
+            // 🛡️ 방어: 클라우드 조회 결과가 비었지만 로컬에 데이터가 있는 경우
+            // → drive.file 스코프로 인한 접근 제한 또는 잘못된 루트 폴더 참조로 판단, 로컬 캐시 유지
+            if (cloudItems.length === 0 && uiFiles.length > 0) {
+                console.warn(`[listFiles] ⚠️ 클라우드에서 하위 항목 0개 반환 (로컬에는 ${uiFiles.length}개 있음) → 로컬 캐시 유지`)
+                return
+            }
 
             const cloudFolders = cloudItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
             let cloudFiles = cloudItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')

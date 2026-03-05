@@ -99,7 +99,7 @@ export const useLocalStore = defineStore('local', () => {
                 }
             }
         })
-        return files.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+        return files.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ko'))
     }
 
     async function saveNovelsLocal(novelsList) {
