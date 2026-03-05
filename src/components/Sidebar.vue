@@ -835,6 +835,7 @@ async function selectNovel(novel) {
   width: var(--sidebar-w);
   border-right: none;
   box-shadow: none;
+  padding-left: var(--safe-left);
 }
 
 .sidebar.is-mobile.is-open {
@@ -869,9 +870,9 @@ async function selectNovel(novel) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 14px;
+  padding: calc(16px + var(--safe-top)) 14px 16px;
   border-bottom: 1px solid var(--border-soft);
-  height: var(--header-h);
+  min-height: var(--header-h);
   flex-shrink: 0;
 }
 
@@ -961,6 +962,7 @@ async function selectNovel(novel) {
   position: relative;
   border-top: 1px solid var(--border-soft);
   flex-shrink: 0;
+  padding-bottom: var(--safe-bottom);
 }
 
 .user-bottom {
@@ -1165,7 +1167,7 @@ async function selectNovel(novel) {
   height: 100%;
   width: 100%;
   align-items: center;
-  padding: 10px 0;
+  padding: calc(10px + var(--safe-top)) 0 10px;
   box-sizing: border-box;
 }
 

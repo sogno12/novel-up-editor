@@ -630,8 +630,8 @@ function displayName(name) { return name?.replace(/\.md$/, '') || '' }
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px;
-  height: 44px;
+  padding: var(--safe-top) 10px 0;
+  min-height: 44px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
   flex-shrink: 0;
@@ -928,8 +928,8 @@ function displayName(name) { return name?.replace(/\.md$/, '') || '' }
 
 .ghost-menu-btn {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: calc(16px + var(--safe-top));
+  left: calc(16px + var(--safe-left));
   font-size: 24px;
   color: var(--text-primary);
   background: var(--bg-hover);
@@ -1152,7 +1152,7 @@ function displayName(name) { return name?.replace(/\.md$/, '') || '' }
   align-items: center;
   gap: 12px;
   height: var(--statusbar-h);
-  padding: 0 12px;
+  padding: 0 12px var(--safe-bottom);
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
   font-size: 12px;
