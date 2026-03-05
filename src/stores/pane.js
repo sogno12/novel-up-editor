@@ -119,9 +119,17 @@ export const usePaneStore = defineStore('pane', () => {
         await Promise.allSettled(promises)
     }
 
+    // 🔄 [사용자 전환] 에디터 패널 상태 완전 초기화 (switchProfile 시 호출)
+    function resetPanes() {
+        leftPane.reset()
+        rightPane.reset()
+        splitEnabled.value = false
+        activePane.value = 'left'
+    }
+
     return {
         leftPane, rightPane,
         splitEnabled, activePane, isMobile, isSidebarOpen,
-        setActivePane, toggleSplit, openInActive, toggleSidebar, saveAllDirtyFiles
+        setActivePane, toggleSplit, openInActive, toggleSidebar, saveAllDirtyFiles, resetPanes
     }
 })

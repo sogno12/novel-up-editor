@@ -165,9 +165,23 @@ export function useEditorPane(defaults = {}) {
     function setFontSize(s) { state.fontSize = Math.max(70, Math.min(130, s)) }
     function setEditorAlign(a) { state.editorAlign = a }
 
+    // 사용자 전환 시 에디터 상태 완전 초기화
+    function reset() {
+        if (localAutoSaveTimer) {
+            clearInterval(localAutoSaveTimer)
+            localAutoSaveTimer = null
+        }
+        state.currentFile = null
+        state.content = ''
+        state.isDirty = false
+        state.saveStatus = 'saved'
+        state.isLoadingFile = false
+        state.lastSaved = null
+    }
+
     // state에 메서드를 직접 붙여서 반환 (reactive 객체 하나로 통합)
     return Object.assign(state, {
         openFile, updateContent, saveFile,
-        setFont, setFontSize, setEditorAlign
+        setFont, setFontSize, setEditorAlign, reset
     })
 }

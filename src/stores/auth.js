@@ -4,6 +4,7 @@ import { useLocalStore } from './local'
 import { useDriveStore } from './drive'
 import { useLogStore } from './logStore'
 import { useSyncQueueStore } from './syncQueue'
+import { usePaneStore } from './pane'
 import { hashPin } from '../utils/crypto'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -273,10 +274,12 @@ export const useAuthStore = defineStore('auth', () => {
         const localStore = useLocalStore()
         const driveStore = useDriveStore()
         const logStore = useLogStore()
+        const paneStore = usePaneStore()
 
         localStore.unmountUserDatabase() // 마스터 키 (PIN) 증발
         driveStore.resetStore() // UI 목록 누수 방지
         logStore.resetLogs() // 이전 사용자 로그 누수 방지
+        paneStore.resetPanes() // 🔄 이전 사용자 에디터 완전 초기화
 
         // 토큰 날림 방지: 토큰도 휘발시킬지 선택. ITP 방어를 위해 세션 토큰은 비움
         accessToken.value = null
