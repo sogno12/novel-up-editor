@@ -1,6 +1,6 @@
 {
-  "name": "소설 편집기",
-  "short_name": "소설편집기",
+  "name": "NOVEL UP EDITOR",
+  "short_name": "NOVEL UP",
   "description": "Google Drive 연동 소설 편집 앱",
   "start_url": "/",
   "display": "standalone",

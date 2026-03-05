@@ -172,6 +172,7 @@
 - `setFont(f)`: 
 - `setFontSize(s)`: 
 - `setEditorAlign(a)`: 
+- `reset()`: 
 
 ### 📄 src/stores/auth.js
 - `urlToBase64(url)`: 
@@ -237,6 +238,7 @@
 - `handleResize()`: 
 - `toggleSidebar()`: 
 - `saveAllDirtyFiles()`: 
+- `resetPanes()`: 
 
 ### 📄 src/stores/settings.js
 - `applyAll()`: 
@@ -272,7 +274,7 @@
 - `showConfirm({title:t='확인',message:m,confirmLabel:cl='확인',danger:d=false})`: 
 - `resolveConfirm(result)`: 
 - `showLoading(msg='데이터를처리하는중...')`: 
-- `hideDialog()`: 
+- `hideDialog(force=false)`: 
 - `_close()`: 
 
 ### 📄 src/utils/crypto.js
@@ -432,6 +434,7 @@
 - `setFont(f)`: 
 - `setFontSize(s)`: 
 - `setEditorAlign(a)`: 
+- `reset()`: 
 
 ### 📄 src/stores/auth.js
 - `urlToBase64(url)`: 
@@ -497,6 +500,7 @@
 - `handleResize()`: 
 - `toggleSidebar()`: 
 - `saveAllDirtyFiles()`: 
+- `resetPanes()`: 
 
 ### 📄 src/stores/settings.js
 - `applyAll()`: 
@@ -532,7 +536,7 @@
 - `showConfirm({title:t='확인',message:m,confirmLabel:cl='확인',danger:d=false})`: 
 - `resolveConfirm(result)`: 
 - `showLoading(msg='데이터를처리하는중...')`: 
-- `hideDialog()`: 
+- `hideDialog(force=false)`: 
 - `_close()`: 
 
 ### 📄 src/utils/crypto.js
