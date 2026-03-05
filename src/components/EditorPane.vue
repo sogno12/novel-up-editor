@@ -1302,7 +1302,7 @@ function displayName(name) { return name?.replace(/\.md$/, '') || '' }
   display: flex;
   align-items: center;
   gap: 12px;
-  height: var(--statusbar-h);
+  min-height: var(--statusbar-h);
   padding: 0 12px var(--safe-bottom);
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
