@@ -919,6 +919,7 @@ function displayName(name) { return name?.replace(/\.md$/, '') || '' }
   justify-content: center;
   gap: 10px;
   color: var(--text-muted);
+  padding-bottom: var(--safe-bottom);
 }
 
 .empty-icon {
@@ -1015,7 +1016,7 @@ function displayName(name) { return name?.replace(/\.md$/, '') || '' }
 .pane-inner {
   width: 100%;
   max-width: var(--editor-max-width, 720px);
-  padding: 24px var(--pane-padding-x) 80px;
+  padding: 24px var(--pane-padding-x) calc(80px + var(--safe-bottom));
   transition: padding var(--transition);
 }
 
