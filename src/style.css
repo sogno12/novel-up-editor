@@ -51,6 +51,16 @@ body,
   touch-action: manipulation;
 }
 
+/* PWA (홈 화면 추가) 전용: 100%가 화면 아래까지 닿지 않는 iOS 버그 방지 */
+@media (display-mode: standalone) {
+
+  html,
+  body,
+  #app {
+    height: 100vh;
+  }
+}
+
 body {
   font-family: 'Noto Sans KR', -apple-system, sans-serif;
   background: var(--bg-base);

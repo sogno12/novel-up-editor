@@ -133,6 +133,14 @@ watch(() => auth.isExpired, (isNowExpired, wasExpired) => {
   background: var(--bg-base);
 }
 
+/* PWA (홈 화면 추가) 모드에서는 100dvh가 하단 안전 영역(홈 인디케이터)을 
+   제외한 높이로 계산되는 iOS 버그가 있어 100vh로 덮어씁니다. */
+@media (display-mode: standalone) {
+  .app-layout {
+    height: 100vh;
+  }
+}
+
 .main-area {
   flex: 1;
   display: flex;

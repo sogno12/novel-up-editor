@@ -962,7 +962,6 @@ async function selectNovel(novel) {
   position: relative;
   border-top: 1px solid var(--border-soft);
   flex-shrink: 0;
-  padding-bottom: var(--safe-bottom);
 }
 
 .user-bottom {
