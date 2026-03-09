@@ -27,12 +27,17 @@ async function importViaTauri(isDirectory = false) {
             filters: isDirectory ? [] : [{ name: 'Text / Markdown', extensions: ['md', 'txt'] }]
         })
 
-        if (!selectedPath) return []
+        if (!selectedPath) return { files: [], folderName: null }
 
         const pathsToRead = []
         let skippedCount = 0
+        let targetFolderName = null
 
         if (isDirectory) {
+            // 경로에서 가장 끝 폴더명 추출
+            const normalizedPath = typeof selectedPath === 'string' ? selectedPath : selectedPath[0];
+            targetFolderName = normalizedPath.split(/[\\/]/).filter(Boolean).pop() || '가져온 폴더'
+            
             // 폴더 통째로 선택 시: 1-depth 파일들만 가져옵니다.
             const entries = await readDir(selectedPath)
             for (const entry of entries) {
@@ -94,11 +99,11 @@ async function importViaTauri(isDirectory = false) {
                 console.warn(`[Tauri Import] ${filePath} 읽기 실패.`, err)
             }
         }
-        return results
+        return { files: results, folderName: targetFolderName }
 
     } catch (e) {
         console.error("Tauri 모듈 호출 실패 (웹 환경이거나 권한 문제)", e)
-        return []
+        return { files: [], folderName: null }
     }
 }
 
@@ -124,6 +129,11 @@ async function importViaWeb(isDirectory = false) {
             const files = Array.from(e.target.files || [])
             const results = []
             let skippedCount = 0
+            let targetFolderName = null
+
+            if (isDirectory && files.length > 0 && files[0].webkitRelativePath) {
+                targetFolderName = files[0].webkitRelativePath.split('/')[0] || '가져온 폴더'
+            }
 
             for (const file of files) {
                 // 텍스트 포맷 필터링
@@ -156,14 +166,14 @@ async function importViaWeb(isDirectory = false) {
             }
 
             document.body.removeChild(input)
-            resolve(results)
+            resolve({ files: results, folderName: targetFolderName })
         }
 
         input.oncancel = () => {
             if (document.body.contains(input)) {
                 document.body.removeChild(input)
             }
-            resolve([])
+            resolve({ files: [], folderName: null })
         }
 
         input.click()

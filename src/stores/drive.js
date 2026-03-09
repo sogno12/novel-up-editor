@@ -1174,11 +1174,10 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     // === 대량 가져오기 매니저 ===
-    async function enqueueImportedFiles(novelId, importedFilesArray) {
+    async function enqueueImportedFiles(novelId, importedFilesArray, targetChapterId = null) {
         if (!novelId || !importedFilesArray || importedFilesArray.length === 0) return
 
         const localStore = useLocalStore()
-        const syncQueue = useSyncQueueStore()
 
         // 1. 현재 로컬/온라인에 있는 파일 목록 이름만 추출 (충돌 방지용)
         const existingNames = files.value.map(f => f.name)
@@ -1189,7 +1188,6 @@ export const useDriveStore = defineStore('drive', () => {
             let finalName = impFile.name
 
             // 🚨 [충돌 방지] 2. 이름 충돌 체킹: 동일한 파일명 존재 시 (1), (2) 형태로 안전 변환
-            // files.value는 로컬(오프라인 DB)과 리모트(구글 드라이브)가 최초 병합된 마스터 리스트이므로 완벽한 충돌 방지가 보장됨
             let conflictCounter = 1
             while (existingNames.includes(finalName)) {
                 const baseNameMatch = impFile.name.match(/(.+?)(?:\.md|\.txt)$/)
@@ -1204,7 +1202,6 @@ export const useDriveStore = defineStore('drive', () => {
             existingNames.push(finalName) // 그 다음 순회 충돌 방지
 
             // 3. 로컬 DB에 암호화 저장 시도 (오프라인 퍼스트)
-            // 브라우저 crypto 혹은 시간값을 활용하여 임시 고유 ID 발급 (명시적인 local_ 접두사 부여)
             const uuid = typeof crypto !== 'undefined' && crypto.randomUUID
                 ? 'local_' + crypto.randomUUID()
                 : 'local_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
@@ -1214,6 +1211,7 @@ export const useDriveStore = defineStore('drive', () => {
                 novelId: novelId,
                 name: finalName,
                 content: impFile.content,
+                chapterId: targetChapterId || null,
                 localModified: Date.now(),
                 syncStatus: 'local_unsynced' // 큐의 트리거 키워드
             }
@@ -1227,10 +1225,8 @@ export const useDriveStore = defineStore('drive', () => {
         // 파일 정렬 렌더링 갱신
         files.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 
-        // 4. `syncQueue`에 백그라운드 업로드 지시
-        for (const id of filesToEnqueue) {
-            syncQueue.enqueue(id)
-        }
+        // 4. 로컬 저장으로 1차 진행 (기존 백그라운드 구글드라이브 즉시 업로드 제거됨)
+        // 사용자가 수동으로 동기화를 트리거하도록 `syncStatus` 상태만 'local_unsynced'로 둡니다.
 
         return filesToEnqueue
     }

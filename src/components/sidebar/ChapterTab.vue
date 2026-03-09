@@ -132,12 +132,12 @@
         <button class="btn btn-ghost nav-btn" @click="$emit('next')"
             :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
     </div>
-    <!-- 새 화/폴더 추가 모달 -->
-    <div class="modal-backdrop" v-if="showNewFileModal" @click.self="showNewFileModal = false">
+    <!-- 새 화/폴더/가져오기 모달 -->
+    <div class="modal-backdrop" v-if="showNewFileModal" @click.self="closeNewFileModal">
         <div class="modal">
             <div class="modal-header">
                 <span class="modal-title">새 화/폴더 추가 — {{ drive.currentNovel?.name }}</span>
-                <button class="btn-icon" @click="showNewFileModal = false">✕</button>
+                <button class="btn-icon" @click="closeNewFileModal">✕</button>
             </div>
 
             <div style="display:flex; flex-direction:column; gap: 12px; margin-bottom: 16px;">
@@ -151,30 +151,105 @@
                         <input type="radio" v-model="newItemsType" value="folder" />
                         <span>새 폴더(📁)</span>
                     </label>
+                    <label class="radio-label">
+                        <input type="radio" v-model="newItemsType" value="import" />
+                        <span>가져오기(📥)</span>
+                    </label>
                 </div>
 
-                <!-- 위치 선택 (원고를 만들 때만) -->
-                <div v-if="newItemsType === 'file'">
-                    <select v-model="selectedFolderId" class="input" style="padding: 6px;">
-                        <option :value="null">-- 분류되지 않은 원고 (최상단) --</option>
-                        <option v-for="folder in visibleFolders" :key="folder.id" :value="folder.id">
-                            {{ folder.name }}
-                        </option>
-                    </select>
+                <!-- [A] 원고 / 새 폴더 옵션 영역 -->
+                <div v-if="newItemsType === 'file' || newItemsType === 'folder'"
+                    style="display:flex; flex-direction:column; gap: 12px;">
+                    <!-- 위치 선택 (원고를 만들 때만) -->
+                    <div v-if="newItemsType === 'file'">
+                        <select v-model="selectedFolderId" class="input" style="padding: 6px;">
+                            <option :value="null">-- 분류되지 않은 원고 (최상단) --</option>
+                            <option v-for="folder in visibleFolders" :key="folder.id" :value="folder.id">
+                                {{ folder.name }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <!-- 이름 입력 -->
+                    <input v-model="newFileName" class="input"
+                        :placeholder="newItemsType === 'folder' ? '폴더명 (예: 1장, 프롤로그)' : '파일명 (예: 1화_만남)'"
+                        @keyup.enter="createFile" />
                 </div>
 
-                <!-- 이름 입력 -->
-                <input v-model="newFileName" class="input"
-                    :placeholder="newItemsType === 'folder' ? '폴더명 (예: 1장, 프롤로그)' : '파일명 (예: 1화_만남)'"
-                    @keyup.enter="createFile" />
+                <!-- [B] 가져오기 옵션 영역 -->
+                <div v-if="newItemsType === 'import'"
+                    style="display:flex; flex-direction:column; gap: 12px; margin-top: 4px;">
+                    <div style="display: flex; gap: 8px;">
+                        <button class="btn btn-secondary" @click="selectImportTarget(false)" :disabled="isCreating"
+                            style="flex: 1; font-size: 13px; padding: 6px;">
+                            📄 파일 찾기
+                        </button>
+                        <button class="btn btn-secondary" @click="selectImportTarget(true)" :disabled="isCreating"
+                            style="flex: 1; font-size: 13px; padding: 6px;">
+                            📁 폴더 찾기
+                        </button>
+                    </div>
+
+                    <div v-if="pendingImportFiles.length > 0"
+                        style="padding: 10px; background: var(--bg-secondary); border-radius: 6px; border: 1px solid var(--border);">
+                        <div
+                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                            <span v-if="importSource === 'folder'"
+                                style="font-size: 12px; font-weight: bold; color: var(--accent);">선택된 폴더: {{
+                                    pendingImportFolderName }}</span>
+                            <span v-else style="font-size: 12px; font-weight: bold; color: var(--text-primary);">가져올 파일
+                                ({{
+                                    pendingImportFiles.length }}개)</span>
+                            <button class="btn-icon" @click="clearImportSelection"
+                                style="font-size: 12px; padding: 2px;" title="선택 취소">✕</button>
+                        </div>
+                        <ul v-if="importSource !== 'folder'"
+                            style="list-style: none; padding: 0; margin: 0; font-size: 12px; color: var(--text-secondary); max-height: 80px; overflow-y: auto;">
+                            <li v-for="(f, i) in pendingImportFiles.slice(0, 5)" :key="i"
+                                style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">📄 {{ f.name }}
+                            </li>
+                        </ul>
+                        <div v-if="importSource !== 'folder' && pendingImportFiles.length > 5"
+                            style="font-size: 11px; color: var(--text-muted); margin-top: 4px; text-align: right;">
+                            ...외 {{ pendingImportFiles.length - 5 }}개
+                        </div>
+
+                        <!-- 폴더로 가져왔을 경우 1차 옵션 -->
+                        <div v-if="importSource === 'folder'"
+                            style="margin-top: 8px; border-top: 1px solid var(--border-soft); padding-top: 8px; font-size: 12px;">
+                            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="checkbox" v-model="wrapInNewFolder" />
+                                <span>폴더 구조 유지 (새 폴더로 묶어서 가져오기)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 위치 선택 (원고/폴더가져오기 공통 노출) -->
+                    <div v-if="pendingImportFiles.length > 0">
+                        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">어디에 넣을까요?</div>
+                        <select v-model="selectedFolderId" class="input" style="padding: 6px;"
+                            :disabled="importSource === 'folder' && wrapInNewFolder">
+                            <option :value="null">-- 분류되지 않은 원고 (최상단 루트) --</option>
+                            <option v-for="folder in visibleFolders" :key="folder.id" :value="folder.id">
+                                {{ folder.name }}
+                            </option>
+                        </select>
+                        <div v-if="importSource === 'folder' && wrapInNewFolder"
+                            style="font-size: 11px; color: var(--accent); margin-top: 4px;">
+                            ※ 폴더 유지 시 '최상단 루트' 아래 생성됩니다.
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <p style="font-size:12px;color:var(--text-muted);">💡 앞에 번호를 붙이면 정렬이 편합니다.</p>
+            <p v-if="newItemsType !== 'import'" style="font-size:12px;color:var(--text-muted);">💡 앞에 번호를 붙이면 정렬이 편합니다.
+            </p>
             <div class="modal-footer">
-                <button class="btn btn-ghost" @click="showNewFileModal = false" :disabled="isCreating">취소</button>
-                <button class="btn btn-primary" @click="createFile" :disabled="!newFileName.trim() || isCreating">
+                <button class="btn btn-ghost" @click="closeNewFileModal" :disabled="isCreating">취소</button>
+                <button class="btn btn-primary" @click="handleConfirmModalAction"
+                    :disabled="isConfirmDisabled || isCreating">
                     <span v-if="isCreating" class="spin">⟳</span>
-                    <span v-else>만들기</span>
+                    <span v-else>{{ newItemsType === 'import' ? '가져오기' : '만들기' }}</span>
                 </button>
             </div>
         </div>
@@ -183,12 +258,13 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useDriveStore, syncStatus } from '../../stores/drive'
 import { usePaneStore } from '../../stores/pane'
 import { useSyncQueueStore } from '../../stores/syncQueue'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
+import { openLocalImportDialog } from '../../utils/fileImport'
 
 const emit = defineEmits(['delete-file', 'sync-action', 'prev', 'next'])
 
@@ -203,14 +279,46 @@ const drive = useDriveStore()
 const pane = usePaneStore()
 const syncQueue = useSyncQueueStore()
 
-const newItemsType = ref('file') // 'file' | 'folder'
+const newItemsType = ref('file') // 'file' | 'folder' | 'import'
 const selectedFolderId = ref(null)
 
 const showNewFileModal = ref(false)
 const newFileName = ref('')
 const isCreating = ref(false)
 
+// Import 상태
+const importSource = ref(null) // 'files' | 'folder'
+const pendingImportFiles = ref([])
+const pendingImportFolderName = ref('')
+const wrapInNewFolder = ref(true)
+
+function closeNewFileModal() {
+    showNewFileModal.value = false
+    newFileName.value = ''
+    clearImportSelection()
+}
+
+function clearImportSelection() {
+    pendingImportFiles.value = []
+    pendingImportFolderName.value = ''
+    importSource.value = null
+    wrapInNewFolder.value = true
+}
+
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
+
+const isConfirmDisabled = computed(() => {
+    if (newItemsType.value === 'import') {
+        return pendingImportFiles.value.length === 0
+    }
+    return !newFileName.value.trim()
+})
+
+watch(wrapInNewFolder, (newVal) => {
+    if (newVal && importSource.value === 'folder') {
+        selectedFolderId.value = null // 폴더유지 시 루트 고정
+    }
+})
 
 const openFolders = ref({})
 
@@ -300,6 +408,55 @@ function cancelRename() { renamingId.value = null }
 
 // ─── 드래그 앤 드롭 (컴포저블 사용) ───
 // useDragAndDrop()에서 처리하므로 삭제
+
+async function selectImportTarget(isDirectory) {
+    if (isLocked.value) return
+    try {
+        const result = await openLocalImportDialog(isDirectory)
+        if (result && result.files.length > 0) {
+            importSource.value = isDirectory ? 'folder' : 'files'
+            pendingImportFiles.value = result.files
+            pendingImportFolderName.value = result.folderName || '가져온 폴더'
+            if (isDirectory) {
+                wrapInNewFolder.value = true
+                selectedFolderId.value = null // 루트 고정
+            }
+        }
+    } catch (e) {
+        console.error("가져오기 실패", e)
+    }
+}
+
+async function handleConfirmModalAction() {
+    if (newItemsType.value === 'import') {
+        await executeImport()
+    } else {
+        await createFile()
+    }
+}
+
+async function executeImport() {
+    if (pendingImportFiles.value.length === 0 || isCreating.value) return
+    isCreating.value = true
+    try {
+        let targetChapterId = selectedFolderId.value
+
+        if (importSource.value === 'folder' && wrapInNewFolder.value) {
+            // 새 폴더를 만들기로 했다면 폴더를 먼저 생성
+            const folderMeta = await drive.createFile(pendingImportFolderName.value, { isFolder: true })
+            if (folderMeta) {
+                targetChapterId = folderMeta.id
+            }
+        }
+
+        await drive.enqueueImportedFiles(drive.currentNovel.id, pendingImportFiles.value, targetChapterId)
+        closeNewFileModal()
+    } catch (e) {
+        console.error("임포트 진행 중 에러 발생", e)
+    } finally {
+        isCreating.value = false
+    }
+}
 
 async function handleFileClick(file) {
     if (isLocked.value) return
