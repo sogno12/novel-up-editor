@@ -391,6 +391,7 @@ const isImportFolderDisabled = computed(() => {
 
 const novelSelectorRef = ref(null)
 const userMenuRef = ref(null)
+const showUserMenu = ref(false)
 const isDeletingId = ref(null) // 삭제 중인 파일 ID
 
 const syncTarget = ref(null)
