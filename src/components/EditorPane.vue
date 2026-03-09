@@ -126,7 +126,7 @@
         </div>
       </div>
 
-      <button v-if="pane.currentFile && auth.isLoggedIn && pane.currentFile.syncStatus !== syncStatus.synced"
+      <button v-if="pane.currentFile && pane.currentFile.syncStatus !== syncStatus.synced"
         class="btn btn-secondary sync-pane-btn" @click="triggerSyncAction"
         :title="getSyncTitle(pane.currentFile.syncStatus)">
         {{ getSyncIcon(pane.currentFile.syncStatus) }}
@@ -180,6 +180,30 @@
         <!-- 편집 모드: MD 텍스트 textarea -->
         <textarea v-else ref="textareaRef" class="md-textarea pane-content" :value="pane.content" :disabled="isLocked"
           placeholder="읽고 싶은 책이 있는데 아직 쓰여지지 않았다면, 당신이 써야 한다..." @input="onInput" spellcheck="false"></textarea>
+        <!-- 에디터 내용 끝 부분에 바로 이어지는 다음 편 이동 배너 (공간 최적화 - 항상 하단 고정) -->
+        <div class="next-episode-banner-inline">
+          <template v-if="nextFile">
+            <div class="next-banner-label">
+              다음 편 →
+              <strong>
+                <span v-if="nextFileFolderName" class="banner-folder-name">{{ nextFileFolderName }} /</span>
+                {{ displayName(nextFile.name) }}
+              </strong>
+            </div>
+            <div class="next-banner-actions">
+              <button v-if="pane.isDirty" class="next-btn save" @click="goToNextEpisode(true)">💾 저장 후 이동</button>
+              <button class="next-btn move" @click="goToNextEpisode(false)">이동</button>
+            </div>
+          </template>
+          <template v-else>
+            <div class="next-banner-label text-muted">
+              마지막 화입니다.
+            </div>
+            <div class="next-banner-actions">
+              <button v-if="pane.isDirty" class="next-btn save" @click="pane.saveFile()">💾 변경사항 저장</button>
+            </div>
+          </template>
+        </div>
       </div>
     </div>
 
@@ -188,18 +212,6 @@
       <button class="scroll-float-btn" @click="scrollToTop" :disabled="!showScrollTop" title="맨 위로">↑</button>
       <button class="scroll-float-btn" @click="scrollToBottom" :disabled="!showScrollBottom" title="맨 아래로">↓</button>
     </div>
-
-    <!-- 다음 편 이동 배너 -->
-    <Transition name="next-banner">
-      <div v-if="showNextBanner && nextFile" class="next-episode-banner">
-        <div class="next-banner-label">다음 편 → <strong>{{ displayName(nextFile.name) }}</strong></div>
-        <div class="next-banner-actions">
-          <button v-if="pane.isDirty" class="next-btn save" @click="goToNextEpisode(true)">💾 저장 후 이동</button>
-          <button class="next-btn move" @click="goToNextEpisode(false)">이동</button>
-          <button class="next-btn cancel" @click="showNextBanner = false">취소</button>
-        </div>
-      </div>
-    </Transition>
 
     <!-- 패널 하단 글자수 -->
     <div class="status-bar" v-if="pane.currentFile">
@@ -283,17 +295,39 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleOutsideCli
 const showScrollTop = ref(false)
 const showScrollBottom = ref(false)
 
-// ─── 다음 편 이동 ───
-const showNextBanner = ref(false)
-let nextBannerTimer = null
+// 드라이브 파일들을 ChapterTab에서 보여주는 순서(가시적 폴더 내 파일들 -> 루트 파일들)대로 정렬된 1차원 배열로 펼침
+const orderedFiles = computed(() => {
+  if (!drive.files) return []
+  const result = []
+
+  // 1. 폴더(설정 제외) 순회하며 내부 파일들 추가
+  const folders = drive.files.filter(f => f.isFolder && f.name !== '_Settings' && !f.isSetting)
+  for (const folder of folders) {
+    const filesInFolder = drive.files.filter(f => !f.isFolder && f.chapterId === folder.id && !f.isSetting)
+    result.push(...filesInFolder)
+  }
+
+  // 2. 루트 파일들 (어느 폴더에도 속하지 않은 파일) 추가
+  const rootFiles = drive.files.filter(f => !f.isFolder && !f.chapterId && !f.isSetting)
+  result.push(...rootFiles)
+
+  return result
+})
 
 const currentFileIdx = computed(() =>
-  drive.files.findIndex(f => f.id === props.pane.currentFile?.id)
+  orderedFiles.value.findIndex(f => f.id === props.pane.currentFile?.id)
 )
+
 const nextFile = computed(() => {
   const idx = currentFileIdx.value
-  if (idx < 0 || idx >= drive.files.length - 1) return null
-  return drive.files[idx + 1]
+  if (idx < 0 || idx >= orderedFiles.value.length - 1) return null
+  return orderedFiles.value[idx + 1]
+})
+
+const nextFileFolderName = computed(() => {
+  if (!nextFile.value || !nextFile.value.chapterId) return ''
+  const folder = drive.files.find(f => f.isFolder && f.id === nextFile.value.chapterId)
+  return folder ? folder.name : ''
 })
 
 function onScroll() {
@@ -302,27 +336,13 @@ function onScroll() {
   const { scrollTop, scrollHeight, clientHeight } = el
   showScrollTop.value = scrollTop > 80
   showScrollBottom.value = scrollTop < scrollHeight - clientHeight - 80
-
-  // 바닥 도달 감지 → 다음 편 배너 표시
-  const atBottom = scrollHeight - scrollTop - clientHeight < 30
-  if (atBottom && nextFile.value) {
-    if (!showNextBanner.value) {
-      showNextBanner.value = true
-    }
-    // 타이머 리셋: 바닥에서 벗어나면 4초 뒤 자동 숨김
-    clearTimeout(nextBannerTimer)
-  } else if (showNextBanner.value) {
-    clearTimeout(nextBannerTimer)
-    nextBannerTimer = setTimeout(() => { showNextBanner.value = false }, 4000)
-  }
 }
 
 async function goToNextEpisode(save = false) {
   if (!nextFile.value) return
-  if (save && pane.isDirty) {
+  if (save && props.pane.isDirty) {
     await props.pane.saveFile()
   }
-  showNextBanner.value = false
   await storePane.openInActive(nextFile.value)
 }
 
@@ -359,15 +379,30 @@ function togglePreview() {
   isPreview.value = !isPreview.value
 
   nextTick(() => {
-    if (!isPreview.value) resizeTextarea()
-    // rAF: 브라우저가 레이아웃을 완료한 뒤 % 기반으로 스크롤 복원
-    requestAnimationFrame(() => {
-      const newEl = scrollRef.value
-      if (newEl) {
-        const newMax = Math.max(0, newEl.scrollHeight - newEl.clientHeight)
-        newEl.scrollTop = ratio * newMax
-      }
-    })
+    if (!isPreview.value) {
+      // 미리보기에서 에디터로 돌아갈 때
+      // resizeTextarea가 프레임을 소모하여 레이아웃을 다시 잡으므로,
+      // 그 작업이 완전히 끝난 후 스크롤을 복원하기 위해 rAF를 중첩 활용
+      resizeTextarea()
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const newEl = scrollRef.value
+          if (newEl) {
+            const newMax = Math.max(0, newEl.scrollHeight - newEl.clientHeight)
+            newEl.scrollTop = ratio * newMax
+          }
+        })
+      })
+    } else {
+      // 에디터에서 미리보기로 넘어갈 때는 단순 복원
+      requestAnimationFrame(() => {
+        const newEl = scrollRef.value
+        if (newEl) {
+          const newMax = Math.max(0, newEl.scrollHeight - newEl.clientHeight)
+          newEl.scrollTop = ratio * newMax
+        }
+      })
+    }
   })
 }
 
@@ -526,20 +561,28 @@ function initSession(content) {
   }
 }
 
-// 파일이 불려왔을 때 세션 초기화
+// 파일이 불려왔을 때 세션 초기화 (로딩 완료 시 스크롤 리셋)
 watch(() => props.pane.isLoadingFile, (isLoading) => {
-  if (!isLoading && props.pane.currentFile) {
-    initSession(props.pane.content)
+  if (isLoading) {
+    // 로딩이 시작될 때 스크롤을 즉시 맨 위로 고정하여,
+    // 내용 렌더링 시 resizeTextarea()가 이전 스크롤 값을 복사해가는 문제를 원천 차단
+    if (scrollRef.value) scrollRef.value.scrollTop = 0
+  } else if (props.pane.currentFile) {
+    nextTick(() => {
+      initSession(props.pane.content)
+      if (scrollRef.value) scrollRef.value.scrollTop = 0
+    })
   }
 })
 
 watch(() => props.pane.currentFile, (newFile, oldFile) => {
   if (newFile && (!oldFile || newFile.id !== oldFile.id) && !props.pane.isLoadingFile) {
+    // 캐시된 파일 등 isLoading 과정 없이 바로 열린 경우
+    if (scrollRef.value) scrollRef.value.scrollTop = 0
+
     nextTick(() => {
       initSession(props.pane.content)
-      // 다른 파일 선택 시 스크롤을 맨 위로 리셋
       if (scrollRef.value) scrollRef.value.scrollTop = 0
-      showNextBanner.value = false
     })
   }
 }, { immediate: true })
@@ -617,766 +660,4 @@ function formatTime(date) {
 function displayName(name) { return name?.replace(/\.md$/, '') || '' }
 </script>
 
-<style scoped>
-.editor-pane {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  position: relative;
-  transition: opacity var(--transition), box-shadow 0.2s;
-  border-right: 1px solid var(--border-soft);
-}
-
-.editor-pane:last-child {
-  border-right: none;
-}
-
-/* 활성 패널 강조 테두리 */
-.editor-pane.is-active {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-.editor-pane.is-loading {
-  pointer-events: none;
-  opacity: 0.5;
-}
-
-/* 로딩 오버레이 */
-.loading-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  background: rgba(0, 0, 0, 0.15);
-  backdrop-filter: blur(1px);
-}
-
-.loading-icon {
-  font-size: 28px;
-  color: var(--accent-soft);
-}
-
-.loading-text {
-  font-size: 13px;
-  color: var(--accent-soft);
-  font-weight: 500;
-}
-
-/* 툴바 안 활성 배지 chip */
-.pane-badge-chip {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 8px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.badge-active {
-  background: var(--accent);
-  color: #fff;
-}
-
-.badge-idle {
-  background: var(--bg-hover);
-  color: var(--text-muted);
-}
-
-/* 패널 툴바 */
-.pane-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: var(--safe-top) 10px 0;
-  min-height: 44px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-surface);
-  flex-shrink: 0;
-}
-
-.mobile-menu-btn {
-  font-size: 18px;
-  color: var(--text-primary);
-  margin-right: 4px;
-}
-
-@media (max-width: 768px) {
-  .desktop-only {
-    display: none !important;
-  }
-}
-
-.pane-title {
-  font-size: 13px;
-  font-weight: 500;
-  font-family: 'Noto Serif KR', serif;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 180px;
-  cursor: pointer;
-  padding: 2px 5px;
-  border-radius: 3px;
-  transition: background var(--transition);
-}
-
-.pane-title:hover {
-  background: var(--bg-hover);
-}
-
-.dirty-dot {
-  color: var(--warning);
-  font-size: 8px;
-  vertical-align: super;
-  margin-left: 2px;
-}
-
-.file-close-btn {
-  font-size: 11px;
-  color: var(--text-muted);
-  padding: 4px;
-  flex-shrink: 0;
-}
-
-.file-close-btn:hover {
-  color: var(--danger);
-}
-
-.title-input {
-  font-size: 13px;
-  font-family: 'Noto Serif KR', serif;
-  color: var(--text-primary);
-  background: var(--bg-base);
-  border: 1px solid var(--accent);
-  border-radius: 3px;
-  padding: 2px 6px;
-  outline: none;
-  width: 160px;
-}
-
-.pane-toolbar-spacer {
-  flex: 1;
-}
-
-/* 복사 버튼 */
-.copy-btn {
-  font-size: 15px;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 1px solid transparent;
-  transition: all var(--transition);
-}
-
-.copy-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-soft);
-}
-
-.copy-btn-inner {
-  display: inline-block;
-  transition: transform 0.15s ease;
-}
-
-.copy-btn-inner.is-copied {
-  transform: scale(1.2);
-}
-
-/* 미리보기 토글 버튼 */
-.preview-toggle-btn {
-  font-size: 15px;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 1px solid transparent;
-  transition: all var(--transition);
-}
-
-.preview-toggle-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-soft);
-}
-
-/* 텍스트 옵션 드롭다운 메뉴 */
-.text-options-wrapper {
-  position: relative;
-}
-
-.text-options-btn {
-  font-size: 14px;
-  font-weight: 600;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 1px solid transparent;
-}
-
-.text-options-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-soft);
-}
-
-.text-options-menu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  margin-top: 4px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
-  padding: 12px;
-  width: 232px;
-  z-index: 100;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  animation: slideUp 0.15s ease-out;
-}
-
-.menu-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.menu-label {
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.label-hint {
-  font-size: 10px;
-  color: var(--text-muted);
-  background: var(--bg-hover);
-  border-radius: 3px;
-  padding: 1px 4px;
-}
-
-.control-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--bg-base);
-  border: 1px solid var(--border-soft);
-  border-radius: 4px;
-  padding: 2px;
-}
-
-.align-group {
-  gap: 2px;
-}
-
-.align-opt {
-  font-size: 14px;
-  width: 24px;
-  height: 24px;
-  color: var(--text-muted);
-}
-
-.align-opt.active {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  border-radius: 3px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-}
-
-.select-font {
-  padding: 4px 8px;
-  font-size: 12px;
-  border: 1px solid var(--border-soft);
-  background: var(--bg-base);
-  color: var(--text-primary);
-  border-radius: 4px;
-  cursor: pointer;
-  outline: none;
-  width: 100px;
-}
-
-.size-btn {
-  font-size: 12px;
-  width: 22px;
-  height: 22px;
-  border-radius: 3px;
-}
-
-.size-btn:hover {
-  background: var(--bg-surface);
-}
-
-.size-val {
-  font-size: 11px;
-  color: var(--text-primary);
-  min-width: 32px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.save-btn {
-  padding: 5px 10px;
-  font-size: 12px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 64px;
-  justify-content: center;
-}
-
-.save-btn.is-saving {
-  opacity: 0.85;
-}
-
-.save-spin {
-  font-size: 14px;
-}
-
-.save-label {
-  font-size: 12px;
-}
-
-.close-btn {
-  color: var(--text-muted);
-  margin-left: 4px;
-  flex-shrink: 0;
-}
-
-.close-btn:hover {
-  color: var(--danger);
-}
-
-.sync-pane-btn {
-  padding: 5px 8px;
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  background-color: var(--bg-hover);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-}
-
-.sync-pane-btn:hover {
-  background-color: var(--bg-surface);
-  border-color: var(--accent);
-}
-
-/* 빈 상태 */
-.pane-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  color: var(--text-muted);
-  padding-bottom: var(--safe-bottom);
-}
-
-.empty-icon {
-  font-size: 40px;
-  opacity: 0.4;
-}
-
-.ghost-menu-btn {
-  position: absolute;
-  top: calc(16px + var(--safe-top));
-  left: calc(16px + var(--safe-left));
-  font-size: 24px;
-  color: var(--text-primary);
-  background: var(--bg-hover);
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  padding: 6px 10px;
-  z-index: 50;
-  backdrop-filter: blur(4px);
-}
-
-.ghost-menu-btn:hover {
-  background: var(--bg-surface);
-  border-color: var(--accent);
-}
-
-.empty-hint {
-  font-size: 13px;
-  text-align: center;
-  line-height: 1.8;
-  color: var(--text-secondary);
-}
-
-.badge-idle-hint {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-/* 스크롤 플로팅 버튼: .editor-pane(position:relative) 기준 절대 위치 */
-.scroll-float-btns {
-  position: absolute;
-  right: 20px;
-  bottom: calc(var(--statusbar-h, 28px) + 16px);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  z-index: 20;
-  pointer-events: none;
-}
-
-.scroll-float-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 14px;
-  cursor: pointer;
-  pointer-events: auto;
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 1;
-  transform: scale(1);
-  transition: opacity 0.2s ease, background 0.15s, color 0.15s;
-}
-
-.scroll-float-btn:disabled {
-  opacity: 0.25;
-  cursor: default;
-  box-shadow: none;
-}
-
-.scroll-float-btn:not(:disabled):hover {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-}
-
-/* 다음 편 이동 배너 */
-.next-episode-banner {
-  position: absolute;
-  bottom: calc(var(--statusbar-h, 28px) + 12px + var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 18px;
-  background: var(--bg-elevated);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  z-index: 25;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
-  max-width: 92%;
-}
-
-.next-banner-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.next-banner-label strong {
-  color: var(--text-primary);
-}
-
-.next-banner-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.next-btn {
-  padding: 6px 12px;
-  border: none;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.next-btn.save {
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 2px 8px var(--accent-glow);
-}
-
-.next-btn.save:active {
-  transform: scale(0.96);
-}
-
-.next-btn.move {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-}
-
-.next-btn.move:active {
-  background: var(--bg-surface);
-}
-
-.next-btn.cancel {
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.next-btn.cancel:active {
-  color: var(--text-primary);
-}
-
-.next-banner-enter-active,
-.next-banner-leave-active {
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.next-banner-enter-from,
-.next-banner-leave-to {
-  opacity: 0;
-  transform: translateX(-50%) translateY(10px);
-}
-
-/* 에디터 스크롤 */
-.pane-scroll {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  --pane-font: 'Noto Serif KR', serif;
-  --pane-size-ratio: 100;
-  --pane-line-height: 2.0;
-  --pane-padding-x: 20px;
-  --pane-p-margin: 100;
-}
-
-.pane-inner {
-  width: 100%;
-  max-width: var(--editor-max-width, 720px);
-  padding: 24px var(--pane-padding-x) calc(80px + var(--safe-bottom));
-  transition: padding var(--transition);
-}
-
-.pane-inner.align-center {
-  margin: 0 auto;
-}
-
-.pane-inner.align-left {
-  margin-left: 0;
-  margin-right: auto;
-}
-
-.pane-inner.align-right {
-  margin-left: auto;
-  margin-right: 0;
-}
-
-/* pane-content 공통: 텍스트 스타일만 */
-.pane-content {
-  font-family: var(--pane-font);
-  font-size: calc(17px * var(--pane-size-ratio) / 100);
-  line-height: var(--pane-line-height);
-  color: var(--text-primary);
-}
-
-/* MD textarea 편집기 */
-.md-textarea {
-  width: 100%;
-  /* 내용에 따라 자동으로 높이가 늘어남 → 스크롤은 부모 .pane-scroll이 담당 */
-  height: auto;
-  min-height: 60vh;
-  overflow: hidden;
-  resize: none;
-  border: none;
-  outline: none;
-  background: transparent;
-  padding: 0;
-  word-break: break-word;
-  white-space: pre-wrap;
-  caret-color: var(--accent);
-  transition: font-size var(--transition), line-height var(--transition);
-}
-
-.md-textarea::placeholder {
-  color: var(--text-muted);
-  opacity: 0.6;
-}
-
-.md-textarea:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* 읽기모드 HTML 렌더링 */
-.preview-content {
-  min-height: 60vh;
-}
-
-.preview-content :deep(h1),
-.preview-content :deep(h2),
-.preview-content :deep(h3),
-.preview-content :deep(h4) {
-  font-family: var(--pane-font);
-  font-weight: 700;
-  margin: 1.2em 0 0.4em;
-  color: var(--text-primary);
-}
-
-.preview-content :deep(h1) {
-  font-size: 1.6em;
-}
-
-.preview-content :deep(h2) {
-  font-size: 1.35em;
-}
-
-.preview-content :deep(h3) {
-  font-size: 1.15em;
-}
-
-.preview-content :deep(p) {
-  /* 기본 margin 제거: \n\n마다 &nbsp; 빈 단락이 삽입되어 자연스러운 빈 줄로 표현됨 */
-  margin: 0;
-  line-height: var(--pane-line-height);
-}
-
-
-
-.preview-content :deep(strong) {
-  font-weight: 700;
-}
-
-.preview-content :deep(em) {
-  font-style: italic;
-}
-
-.preview-content :deep(hr) {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 1.5em 0;
-}
-
-.preview-content :deep(blockquote) {
-  border-left: 3px solid var(--accent-soft);
-  padding-left: 1em;
-  color: var(--text-secondary);
-  margin: 1em 0;
-}
-
-.preview-content :deep(code) {
-  background: var(--bg-hover);
-  padding: 0.1em 0.4em;
-  border-radius: 3px;
-  font-size: 0.9em;
-  font-family: monospace;
-}
-
-.preview-content :deep(pre) {
-  background: var(--bg-hover);
-  padding: 1em;
-  border-radius: var(--radius);
-  overflow-x: auto;
-}
-
-.preview-content :deep(ul),
-.preview-content :deep(ol) {
-  padding-left: 1.5em;
-  margin: 0.5em 0;
-}
-
-/* 패널 고유 폰트/글자크기 적용 */
-.status-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  box-sizing: content-box;
-  height: var(--statusbar-h);
-  padding: 0 12px;
-  background: var(--bg-surface);
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.status-spacer {
-  flex: 1;
-}
-
-.status-item {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.status-divider {
-  color: var(--border);
-}
-
-.save-time {
-  font-size: 11px;
-  color: var(--text-muted);
-  opacity: 0.7;
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.status-saved {
-  color: var(--success);
-}
-
-.status-saving {
-  color: var(--accent-soft);
-}
-
-.status-unsaved {
-  color: var(--warning);
-}
-
-.status-error {
-  color: var(--danger);
-}
-
-.mode-toggle-btn {
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 2px 8px;
-  font-size: 11px;
-  color: var(--text-primary);
-  cursor: pointer;
-  transition: all var(--transition);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.mode-toggle-btn:hover {
-  background: var(--bg-surface);
-  border-color: var(--accent);
-}
-
-.mode-toggle-btn.is-revise {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: var(--accent);
-}
-</style>
+<style src="./EditorPane.css" scoped></style>
