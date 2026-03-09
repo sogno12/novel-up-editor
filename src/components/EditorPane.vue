@@ -33,13 +33,6 @@
 
       <div class="pane-toolbar-spacer"></div>
 
-
-      <!-- 편집 / 읽기 모드 토글 -->
-      <button class="btn-icon preview-toggle-btn" @click="togglePreview" :title="isPreview ? '편집 모드로' : '읽기 모드로'"
-        :disabled="isLocked">
-        {{ isPreview ? '✏️' : '📖' }}
-      </button>
-
       <!-- 패널 개별 설정: 텍스트 옵션 드롭다운 -->
       <div class="text-options-wrapper" ref="textMenuWrapperRef">
         <button class="btn-icon text-options-btn" @click="showTextMenu = !showTextMenu" title="텍스트 설정"
@@ -126,18 +119,10 @@
         </div>
       </div>
 
-      <button v-if="pane.currentFile && pane.currentFile.syncStatus !== syncStatus.synced"
-        class="btn btn-secondary sync-pane-btn" @click="triggerSyncAction"
-        :title="getSyncTitle(pane.currentFile.syncStatus)">
-        {{ getSyncIcon(pane.currentFile.syncStatus) }}
-      </button>
-
-      <button class="btn btn-primary save-btn" @click="pane.saveFile()"
-        :disabled="!pane.currentFile || pane.saveStatus === 'saving' || isLocked"
-        :class="{ 'is-saving': pane.saveStatus === 'saving' }">
-        <span v-if="pane.saveStatus === 'saving'" class="spin save-spin">⟳</span>
-        <span v-else>💾</span>
-        <span class="save-label">{{ pane.saveStatus === 'saving' ? '저장 중' : '저장' }}</span>
+      <!-- 편집 / 읽기 모드 토글 -->
+      <button class="btn-icon preview-toggle-btn" @click="togglePreview" :title="isPreview ? '편집 모드로' : '읽기 모드로'"
+        :disabled="isLocked">
+        {{ isPreview ? '✏️' : '📖' }}
       </button>
 
       <!-- MD 복사 버튼 -->
@@ -146,6 +131,22 @@
         <span class="copy-btn-inner" :class="{ 'is-copied': copyState === 'copied' }">
           {{ copyState === 'copied' ? '✅' : '📋' }}
         </span>
+      </button>
+
+      <!-- 저장 버튼 -->
+      <button class="btn btn-primary save-btn" @click="pane.saveFile()"
+        :disabled="!pane.currentFile || pane.saveStatus === 'saving' || isLocked"
+        :class="{ 'is-saving': pane.saveStatus === 'saving' }">
+        <span v-if="pane.saveStatus === 'saving'" class="spin save-spin">⟳</span>
+        <span v-else>💾</span>
+        <span class="save-label">{{ pane.saveStatus === 'saving' ? '저장 중' : '저장' }}</span>
+      </button>
+
+      <!-- 동기화 버튼 -->
+      <button v-if="pane.currentFile && pane.currentFile.syncStatus !== syncStatus.synced"
+        class="btn btn-secondary sync-pane-btn" @click="triggerSyncAction"
+        :title="getSyncTitle(pane.currentFile.syncStatus)">
+        {{ getSyncIcon(pane.currentFile.syncStatus) }}
       </button>
 
       <!-- 분할 닫기 버튼 -->
