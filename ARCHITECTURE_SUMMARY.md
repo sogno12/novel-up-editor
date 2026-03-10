@@ -5,6 +5,7 @@
 ### 📄 src/components/EditorPane.vue
 - `handleOutsideClick(e)`: 
 - `onScroll()`: 
+- `goToNextEpisode(save=false)`: 
 - `scrollToTop()`: 
 - `scrollToBottom()`: 
 - `togglePreview()`: 
@@ -68,6 +69,8 @@
 - `resetCustomColors()`: 
 
 ### 📄 src/components/sidebar/ChapterTab.vue
+- `closeNewFileModal()`: 
+- `clearImportSelection()`: 
 - `getFilesByFolder(folderId)`: 
 - `toggleFolder(folderId)`: 
 - `displayName(name)`: 
@@ -76,10 +79,16 @@
 - `startRename(file)`: 
 - `commitRename(file)`: 
 - `cancelRename()`: 
+- `selectImportTarget(isDirectory)`: 
+- `handleConfirmModalAction()`: 
+- `executeImport()`: 
 - `handleFileClick(file)`: 
 - `createFile()`: 
 
 ### 📄 src/components/sidebar/NovelSelector.vue
+- `startRename()`: 
+- `commitRename()`: 
+- `cancelRename()`: 
 - `selectNovel(novel)`: 
 - `handleOutsideClick(e)`: 
 
@@ -96,17 +105,18 @@
 
 ### 📄 src/components/Sidebar.vue
 - `openWideWithTab(tab)`: 
-- `getSyncStatusCount()`: 
-- `confirmSyncAll()`: 
+- `openNewNovelModal()`: 
+- `closeNewNovelModal()`: 
+- `confirmGlobalPush()`: 
 - `confirmPullAll()`: 
-- `doSyncAllLocal()`: 
 - `doPullAllRemote()`: 
 - `handleOutsideClick(e)`: 
 - `displayName(name)`: 
 - `refreshAll()`: 
 - `prevEpisode()`: 
 - `nextEpisode()`: 
-- `createNovel()`: 
+- `handleCreateNovel()`: 
+- `selectFilesForNewNovel(isDirectory)`: 
 - `handleImportClick(isDirectory)`: 
 - `getUniqueNovelName(baseName)`: 
 - `proceedFolderImport()`: 
@@ -122,6 +132,8 @@
 - `handleRelogin()`: 
 
 ### 📄 src/components/sidebar/ChapterTab.vue
+- `closeNewFileModal()`: 
+- `clearImportSelection()`: 
 - `getFilesByFolder(folderId)`: 
 - `toggleFolder(folderId)`: 
 - `displayName(name)`: 
@@ -130,10 +142,16 @@
 - `startRename(file)`: 
 - `commitRename(file)`: 
 - `cancelRename()`: 
+- `selectImportTarget(isDirectory)`: 
+- `handleConfirmModalAction()`: 
+- `executeImport()`: 
 - `handleFileClick(file)`: 
 - `createFile()`: 
 
 ### 📄 src/components/sidebar/NovelSelector.vue
+- `startRename()`: 
+- `commitRename()`: 
+- `cancelRename()`: 
 - `selectNovel(novel)`: 
 - `handleOutsideClick(e)`: 
 
@@ -157,7 +175,7 @@
 
 ### 📄 src/composables/useDragAndDrop.js
 - `useDragAndDrop(driveStore)`: 
-- `onFileDragStart(event,file,renamingId,isLocked={value:false})`: 
+- `onFileDragStart(event,file,renamingIdValue,isLockedValue=false)`: 
 - `onDragEnd()`: 
 - `onFolderDragOver(event,folderId)`: 
 - `onFolderDragLeave(event,folderId)`: 
@@ -178,6 +196,7 @@
 - `urlToBase64(url)`: 
 - `initGIS()`: 
 - `_setupClient()`: 
+- `enterDevMode()`: 
 - `initAuth()`: 
 - `login()`: 
 - `_fetchProfile()`: 
@@ -188,7 +207,9 @@
 
 ### 📄 src/stores/drive.js
 - `authHeader()`: 
+- `enqueue(fileId)`: 
 - `fetchWithAuth(url,options={})`: 
+- `generateLocalId()`: 
 - `findOrCreateRootFolder()`: 
 - `listNovelsLocal()`: 
 - `listNovelsRemote()`: 
@@ -208,11 +229,15 @@
 - `deleteFileDirect(fileId)`: 
 - `moveFile(fileId,newChapterId)`: 
 - `deleteNovel(novelId)`: 
+- `pushNovel(novel)`: 
+- `renameNovel(novelId,newName)`: 
 - `pushFile(file,skipLogUpload=false)`: 
+- `_doPushFile(file,skipLogUpload)`: 
 - `pullFile(file)`: 
 - `updateFile(fileId,content)`: 
 - `resetStore()`: 
-- `enqueueImportedFiles(novelId,importedFilesArray)`: 
+- `enqueueImportedFiles(novelId,importedFilesArray,targetChapterId=null)`: 
+- `promise(async()`: 
 
 ### 📄 src/stores/local.js
 - `getAllProfiles()`: 
@@ -294,6 +319,7 @@
 ### 📄 src/components/EditorPane.vue
 - `handleOutsideClick(e)`: 
 - `onScroll()`: 
+- `goToNextEpisode(save=false)`: 
 - `scrollToTop()`: 
 - `scrollToBottom()`: 
 - `togglePreview()`: 
@@ -357,6 +383,8 @@
 - `resetCustomColors()`: 
 
 ### 📄 src/components/sidebar/ChapterTab.vue
+- `closeNewFileModal()`: 
+- `clearImportSelection()`: 
 - `getFilesByFolder(folderId)`: 
 - `toggleFolder(folderId)`: 
 - `displayName(name)`: 
@@ -365,10 +393,16 @@
 - `startRename(file)`: 
 - `commitRename(file)`: 
 - `cancelRename()`: 
+- `selectImportTarget(isDirectory)`: 
+- `handleConfirmModalAction()`: 
+- `executeImport()`: 
 - `handleFileClick(file)`: 
 - `createFile()`: 
 
 ### 📄 src/components/sidebar/NovelSelector.vue
+- `startRename()`: 
+- `commitRename()`: 
+- `cancelRename()`: 
 - `selectNovel(novel)`: 
 - `handleOutsideClick(e)`: 
 
@@ -385,17 +419,18 @@
 
 ### 📄 src/components/Sidebar.vue
 - `openWideWithTab(tab)`: 
-- `getSyncStatusCount()`: 
-- `confirmSyncAll()`: 
+- `openNewNovelModal()`: 
+- `closeNewNovelModal()`: 
+- `confirmGlobalPush()`: 
 - `confirmPullAll()`: 
-- `doSyncAllLocal()`: 
 - `doPullAllRemote()`: 
 - `handleOutsideClick(e)`: 
 - `displayName(name)`: 
 - `refreshAll()`: 
 - `prevEpisode()`: 
 - `nextEpisode()`: 
-- `createNovel()`: 
+- `handleCreateNovel()`: 
+- `selectFilesForNewNovel(isDirectory)`: 
 - `handleImportClick(isDirectory)`: 
 - `getUniqueNovelName(baseName)`: 
 - `proceedFolderImport()`: 
@@ -419,7 +454,7 @@
 
 ### 📄 src/composables/useDragAndDrop.js
 - `useDragAndDrop(driveStore)`: 
-- `onFileDragStart(event,file,renamingId,isLocked={value:false})`: 
+- `onFileDragStart(event,file,renamingIdValue,isLockedValue=false)`: 
 - `onDragEnd()`: 
 - `onFolderDragOver(event,folderId)`: 
 - `onFolderDragLeave(event,folderId)`: 
@@ -440,6 +475,7 @@
 - `urlToBase64(url)`: 
 - `initGIS()`: 
 - `_setupClient()`: 
+- `enterDevMode()`: 
 - `initAuth()`: 
 - `login()`: 
 - `_fetchProfile()`: 
@@ -450,7 +486,9 @@
 
 ### 📄 src/stores/drive.js
 - `authHeader()`: 
+- `enqueue(fileId)`: 
 - `fetchWithAuth(url,options={})`: 
+- `generateLocalId()`: 
 - `findOrCreateRootFolder()`: 
 - `listNovelsLocal()`: 
 - `listNovelsRemote()`: 
@@ -470,11 +508,15 @@
 - `deleteFileDirect(fileId)`: 
 - `moveFile(fileId,newChapterId)`: 
 - `deleteNovel(novelId)`: 
+- `pushNovel(novel)`: 
+- `renameNovel(novelId,newName)`: 
 - `pushFile(file,skipLogUpload=false)`: 
+- `_doPushFile(file,skipLogUpload)`: 
 - `pullFile(file)`: 
 - `updateFile(fileId,content)`: 
 - `resetStore()`: 
-- `enqueueImportedFiles(novelId,importedFilesArray)`: 
+- `enqueueImportedFiles(novelId,importedFilesArray,targetChapterId=null)`: 
+- `promise(async()`: 
 
 ### 📄 src/stores/local.js
 - `getAllProfiles()`: 

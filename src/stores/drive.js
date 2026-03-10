@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useAuthStore } from './auth'
 import { useLocalStore } from './local'
+import { useSyncQueueStore } from './syncQueue'
 
 const BASE = 'https://www.googleapis.com/drive/v3'
 const UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3'
@@ -33,6 +34,10 @@ export const useDriveStore = defineStore('drive', () => {
         const auth = useAuthStore()
         return `Bearer ${auth.accessToken}`
     }
+    // 동기화 큐에 파일 ID 추가
+    function enqueue(fileId) {
+        useSyncQueueStore().enqueue(fileId)
+    }
 
     // 공통 통신 래퍼 함수 (모든 구글 API는 이 함수를 통과합니다)
     async function fetchWithAuth(url, options = {}) {
@@ -50,6 +55,7 @@ export const useDriveStore = defineStore('drive', () => {
             console.warn('구글 토큰이 만료되었습니다. 재로그인 처리 대기.')
             const auth = useAuthStore()
             auth.isExpired = true
+            auth.isTokenExpiredModalOpen = true
             throw new Error('TOKEN_EXPIRED')
         }
 
@@ -120,6 +126,7 @@ export const useDriveStore = defineStore('drive', () => {
         try {
             // 1. 오프라인 퍼스트: 로컬 DB에서 즉각 로드
             const localNovels = await localStore.getNovelsLocal()
+            console.log('[Drive] listNovelsLocal: 로컬 DB에서 소설 목록 로드', localNovels.length)
             if (localNovels && localNovels.length > 0) {
                 // 삭제 예정 방어
                 novels.value = localNovels.filter(n => n.syncStatus !== 'pending_delete')
@@ -138,13 +145,7 @@ export const useDriveStore = defineStore('drive', () => {
 
     // [명시적 동기화 지원] 구글 드라이브 리프레시 전용 함수
     async function listNovelsRemote() {
-        console.log('[Drive] listNovelsRemote()')
-        const auth = useAuthStore()
-
-        // 구글 로그인이 안되어있거나 토큰 만료면 중단
-        if (!auth.isLoggedIn || auth.isExpired) {
-            throw new Error('TOKEN_EXPIRED')
-        }
+        console.log('[Drive] listNovelsRemote 요청')
 
         isLoading.value = true
         error.value = null
@@ -164,13 +165,21 @@ export const useDriveStore = defineStore('drive', () => {
                 .filter(n => !pendingDeletes.has(n.id))
                 .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 
-            // pending_delete 상태 보존
-            const allToSave = [...fetched]
-            localNovels.filter(n => n.syncStatus === 'pending_delete').forEach(n => {
+            // [FIX] 로컬 전용(local_*) 소설 + pending_delete 소설 보존
+            const fetchedIds = new Set(fetched.map(n => n.id))
+            const localOnlyNovels = localNovels.filter(n =>
+                !fetchedIds.has(n.id) && n.syncStatus !== 'pending_delete'
+            )
+            const pendingDeleteNovels = localNovels.filter(n => n.syncStatus === 'pending_delete')
+
+            // UI에는 클라우드 + 로컬 전용 표시 (pending_delete 제외)
+            novels.value = [...fetched, ...localOnlyNovels].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+            // DB에는 모두 보존 (pending_delete 포함)
+            const allToSave = [...fetched, ...localOnlyNovels]
+            pendingDeleteNovels.forEach(n => {
                 if (!allToSave.some(t => t.id === n.id)) allToSave.push(n)
             })
-
-            novels.value = fetched
             await localStore.saveNovelsLocal(allToSave)
 
             if (currentNovel.value) {
@@ -187,7 +196,6 @@ export const useDriveStore = defineStore('drive', () => {
             }
         } catch (e) {
             console.error('[Drive] listNovelsRemote exception:', e)
-            throw e // 이 에러를 받아 catch문에서 UI 처리가 가능하도록 던집니다
         } finally {
             isLoading.value = false
         }
@@ -196,12 +204,8 @@ export const useDriveStore = defineStore('drive', () => {
     // 하위 호환성을 유지하기 위한 기존 통합 listNovels 함수 (앱 초기 로딩 시 사용)
     async function listNovels() {
         console.log('[Drive] listNovels()')
-        await listNovelsLocal()
-
-        const auth = useAuthStore()
-        if (auth.isLoggedIn && !auth.isExpired) {
-            await listNovelsRemote()
-        }
+        await listNovelsLocal() // 로컬드라이브 목록
+        await listNovelsRemote() // 구글드라이브 목록
     }
 
     // 🔍 [진단 로깅] IndexedDB 파일 트리 덤프
@@ -294,7 +298,7 @@ export const useDriveStore = defineStore('drive', () => {
             const uiFiles = allLocalFiles.filter(f => f.novelId === id)
             files.value = uiFiles
 
-            if (!auth.isLoggedIn || auth.isExpired) {
+            if (!navigator.onLine) {
                 // 🔍 [DEBUG] 오프라인 모드 시 파일 현황
                 const settingsCount = uiFiles.filter(f => f.isSetting).length
                 console.log(`[listFiles OFFLINE] novelId=${id}, total=${uiFiles.length}, settings=${settingsCount}`)
@@ -474,7 +478,7 @@ export const useDriveStore = defineStore('drive', () => {
             }
 
             // 로컬에는 존재하지만 구글 드라이브에는 (아직) 없는 모든 파일/폴더 유지
-            // 🛠️ [FIX] 기존 필터가 cloudFolders(top-level만)만 검사하여 서브폴더가 중복/유실되던 버그 수정
+            // [FIX] 기존 필터가 cloudFolders(top-level만)만 검사하여 서브폴더가 중복/유실되던 버그 수정
             const mergedIds = new Set([...updatedUiFiles.map(f => f.id), ...updatedFolders.map(f => f.id)])
             const offlineCreatedFiles = allLocalFiles.filter(f => f.novelId === id && !mergedIds.has(f.id))
 
@@ -541,6 +545,9 @@ export const useDriveStore = defineStore('drive', () => {
         novels.value.push(newFolder)
         novels.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
         await localStore.saveNovelsLocal(novels.value)
+
+        // 🔒 [수동 모드] 큐에 등록 (자동 실행 없음)
+        enqueue(newNovelId)
 
         // 새로 만든 소설 선택
         await selectNovel(newFolder)
@@ -626,6 +633,9 @@ export const useDriveStore = defineStore('drive', () => {
 
         files.value = [...files.value, newRecord].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 
+        // 🔒 [수동 모드] 큐에 등록
+        enqueue(newRecord.id)
+
         const label = newRecord.isFolder ? '폴더생성' : '파일생성'
         await _dumpLocalFileTree(label)
 
@@ -645,6 +655,9 @@ export const useDriveStore = defineStore('drive', () => {
             lFile.syncStatus = syncStatus.local_unsynced
             lFile.localModified = Date.now()
             await localStore.saveFileLocal(lFile)
+
+            // 🔒 [수동 모드] 큐에 등록
+            enqueue(fileId)
         }
 
         if (f) f.name = finalName
@@ -662,6 +675,9 @@ export const useDriveStore = defineStore('drive', () => {
                 lFile.syncStatus = syncStatus.pending_delete
                 await localStore.saveFileLocal(lFile)
                 console.log(`[Drive] 삭제 예약: ${fileId} → ${syncStatus.pending_delete}`)
+
+                // 🔒 [수동 모드] 큐에 등록
+                enqueue(fileId)
             }
             // UI에서만 즉시 숨김 (로컬 DB 레코드는 유지하여 push 시 실제 삭제)
             files.value = files.value.filter(f => f.id !== fileId)
@@ -765,6 +781,9 @@ export const useDriveStore = defineStore('drive', () => {
 
         await localStore.saveFileLocal(lFile)
 
+        // 🔒 [수동 모드] 큐에 등록
+        enqueue(fileId)
+
         // 메모리 즉시 반영
         const idx = files.value.findIndex(f => f.id === fileId)
         if (idx !== -1) {
@@ -806,6 +825,13 @@ export const useDriveStore = defineStore('drive', () => {
                 f.syncStatus = syncStatus.pending_delete
                 await localStore.saveFileLocal(f)
             }
+
+            // 🔒 [수동 모드] 소설 + 하위 파일 큐에 등록
+            const sq = useSyncQueueStore()
+            sq.enqueue(novelId)
+            for (const f of toDelete) {
+                sq.enqueue(f.id)
+            }
         }
 
         if (currentNovel.value?.id === novelId) {
@@ -819,7 +845,6 @@ export const useDriveStore = defineStore('drive', () => {
 
     // 소설 동기화 처리 전담 함수
     async function pushNovel(novel) {
-        if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
         const localStore = useLocalStore()
 
         // 이미 동기화가 진행 중이라면 Lock
@@ -943,11 +968,13 @@ export const useDriveStore = defineStore('drive', () => {
 
         // 2. 로컬 DB 업데이트
         await localStore.saveNovelsLocal(novels.value)
+
+        // 🔒 [수동 모드] 큐에 등록
+        enqueue(novelId)
     }
 
     // (명시적 통신) ☁️⬆️ 로컬 변경분을 구글 드라이브로 업로드 (Push)
     async function pushFile(file, skipLogUpload = false) {
-        if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
 
         // 🚨 동일 파일에 대한 동시 다발적 Push(예: 부모 폴더 연쇄 Push)로 인한 중복 생성 방지 Lock
         if (_pushPromises.has(file.id)) {
@@ -1030,7 +1057,7 @@ export const useDriveStore = defineStore('drive', () => {
                     // 일반 파일 생성
                     let parentId = file.chapterId
 
-                    // 🛠️ 파일의 부모 폴더가 아직 로컬 ID인 경우, 폴더를 먼저 push
+                    // 파일의 부모 폴더가 아직 로컬 ID인 경우, 폴더를 먼저 push
                     if (parentId && parentId.startsWith(LOCAL_SATRT_WITH)) {
                         const parentFolder = files.value.find(f => f.id === parentId && f.isFolder)
                         if (parentFolder) {
@@ -1073,7 +1100,7 @@ export const useDriveStore = defineStore('drive', () => {
             } else {
                 // 기존 클라우드 파일 업데이트
 
-                if (file.syncStatus === 'pending_move') {
+                if (file.syncStatus === syncStatus.pending_move) {
                     // 🔀 pending_move: 부모 폴더 변경 (addParents/removeParents)
                     let newParentId = file.chapterId
                     if (!newParentId) {
@@ -1151,7 +1178,6 @@ export const useDriveStore = defineStore('drive', () => {
 
     // (명시적 통신) ☁️⬇️ 구글 드라이브 원본 다운로드하여 로컬 덮어쓰기 (Pull)
     async function pullFile(file) {
-        if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
 
         try {
             const localStore = useLocalStore()
@@ -1254,8 +1280,11 @@ export const useDriveStore = defineStore('drive', () => {
         // 파일 정렬 렌더링 갱신
         files.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 
-        // 4. 로컬 저장으로 1차 진행 (기존 백그라운드 구글드라이브 즉시 업로드 제거됨)
-        // 사용자가 수동으로 동기화를 트리거하도록 `syncStatus` 상태만 'local_unsynced'로 둡니다.
+        // 🔒 [수동 모드] 가져온 파일들 큐에 등록
+        const sq = useSyncQueueStore()
+        for (const fId of filesToEnqueue) {
+            sq.enqueue(fId)
+        }
 
         return filesToEnqueue
     }

@@ -99,7 +99,7 @@ export function useEditorPane(defaults = {}) {
                 newStatus = syncStatus.conflict // 외부 변경분을 무시하고 덮어씀 -> 충돌 상태 고정
             }
 
-            // 🛠️ [FIX] 기존 레코드와 병합하여 novelId, chapterId, isSetting 등 메타데이터 보존
+            // [FIX] 기존 레코드와 병합하여 novelId, chapterId, isSetting 등 메타데이터 보존
             const base = existing || {}
             const updatedFile = {
                 ...base,                          // 기존 메타데이터 전부 보존
@@ -126,6 +126,12 @@ export function useEditorPane(defaults = {}) {
             if (idx !== -1) {
                 driveStore.files[idx].syncStatus = newStatus
                 driveStore.files[idx].localModified = updatedFile.localModified
+            }
+
+            // 🔒 [수동 모드] 큐에 등록 (conflict 상태는 수동 해결 대상이므로 제외)
+            if (newStatus === syncStatus.local_unsynced) {
+                const { useSyncQueueStore } = await import('../stores/syncQueue')
+                useSyncQueueStore().enqueue(state.currentFile.id)
             }
 
             // 시각적 피드백을 위해 최소 1초 보장

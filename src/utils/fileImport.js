@@ -37,7 +37,7 @@ async function importViaTauri(isDirectory = false) {
             // 경로에서 가장 끝 폴더명 추출
             const normalizedPath = typeof selectedPath === 'string' ? selectedPath : selectedPath[0];
             targetFolderName = normalizedPath.split(/[\\/]/).filter(Boolean).pop() || '가져온 폴더'
-            
+
             // 폴더 통째로 선택 시: 1-depth 파일들만 가져옵니다.
             const entries = await readDir(selectedPath)
             for (const entry of entries) {
@@ -181,7 +181,7 @@ async function importViaWeb(isDirectory = false) {
 }
 
 /**
- * 🛠️ 앱 전체에서 사용하는 통합 호출부
+ * 앱 전체에서 사용하는 통합 호출부
  */
 export async function openLocalImportDialog(isDirectory = false) {
     if (isTauri()) {

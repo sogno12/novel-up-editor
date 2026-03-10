@@ -33,7 +33,7 @@
   <LogDashboard v-if="showLogDashboard" @close="showLogDashboard = false" />
 
   <!-- 토큰 만료 시 재로그인 유도 팝업 -->
-  <TokenExpiredModal v-if="auth.isExpired" />
+  <TokenExpiredModal v-if="auth.isExpired && auth.isTokenExpiredModalOpen" />
   <!-- 공통 전역 다이얼로그 (알림, 컨펌, 로딩) -->
   <GlobalDialog />
 </template>
@@ -90,12 +90,12 @@ watch(() => auth.viewState, async (newState) => {
       // 로컬 데이터를 불러옵니다. (mountUserDatabase가 끝난 상태)
       await drive.listNovelsLocal()
       // 로컬에 데이터가 없고 구글 연동이 안된 상태 안내 (오프라인 모드)
-      if (drive.novels.length === 0 && !auth.isLoggedIn) {
+      if (drive.novels.length === 0 && !auth.accessToken) {
         useUiStore().showAlert('구글 드라이브와 연동되지 않은 오프라인 모드입니다.\n\n기존 작업물을 불러오려면 왼쪽 상단의 [☁️ 드라이브로부터 받기] 버튼을 눌러 연동해주세요.', '오프라인 전용 모드')
       }
 
-      // 온라인 연결 상태라면 백그라운드 구글 드라이브 데이터 동기화
-      if (auth.isLoggedIn && !auth.isExpired) {
+      // 온라인 구글 연결 상태라면 백그라운드 구글 드라이브 데이터 동기화
+      if (auth.accessToken) {
         logStore.initLogs().then(() => {
           logStore.syncWithDrive()
         })
@@ -107,18 +107,15 @@ watch(() => auth.viewState, async (newState) => {
   }
 })
 
-// === 백그라운드 큐 자동 재개 로직 ===
-// 사용자 응답 방치 후 토큰 만료 처리된 뒤, 재로그인 성공 시 멈춰있던 큐를 다시 돌립니다.
+// === 토큰 갱신 시 데이터 리프레시 ===
+// 🔒 [수동 모드] 토큰 갱신 성공 시에도 큐를 자동 재개하지 않음. 사용자가 Push 버튼으로 수동 실행.
 watch(() => auth.isExpired, (isNowExpired, wasExpired) => {
   if (wasExpired === true && isNowExpired === false) {
-    // 🚨 오프라인 버튼을 눌렀을 때(auth.isLoggedIn이 false일 때) 백그라운드 큐가 돌면서 
-    // 다시 401을 만들고 무한 로그인 팝업루프에 빠지는 것을 명시적으로 차단합니다!
     if (auth.viewState === 'editor' && auth.isLoggedIn) {
-      console.log('[App] Token refreshed successfully. Resuming sync queue...')
-      syncQueue.processQueue()
-      // 로그 및 리스트도 리프레시
-      logStore.syncWithDrive()
+      console.log('[App] Token refreshed. 큐 대기 목록 갱신 (자동 실행 없음).')
       drive.listNovelsRemote()
+      syncQueue.hydrateQueue() // 큐 목록만 갱신 (processQueue는 수동)
+      logStore.syncWithDrive()
     }
   }
 })

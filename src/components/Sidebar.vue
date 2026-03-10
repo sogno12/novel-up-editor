@@ -17,6 +17,10 @@
         <div class="thin-top">
           <button class="btn-icon thin-action-btn" @click="pane.toggleSidebar()" title="사이드바 열기">☰</button>
         </div>
+        <button v-if="globalUnsyncedCount > 0" class="thin-action-btn btn-icon" @click="confirmGlobalPush"
+          :title="`모든 변경사항 클라우드에 반영 (${globalUnsyncedCount}건)`">
+          <span style="font-size: 14px;">⬆️</span>
+        </button>
         <button class="thin-action-btn btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
           title="드라이브로부터 받기">
           <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
@@ -36,15 +40,10 @@
 
         <!-- 하단 (유저) -->
         <div class="thin-bottom">
-          <!-- 얇은 사이드바 전용 동기화 대기 알림 -->
-          <template v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
-            <button v-if="localUnsyncedFiles.length > 0" class="thin-action-btn" title="모든 로컬 변경사항 업로드"
-              @click="confirmSyncAll" style="color: var(--primary); font-size: 11px; flex-direction: column; gap: 2px;">
-              <span style="font-size: 14px;">⬆️</span>
-              <span style="font-weight: bold;">{{ localUnsyncedFiles.length }}</span>
-            </button>
-            <button v-if="remoteNewerFiles.length > 0" class="thin-action-btn" title="모든 클라우드 새 내용 다운로드"
-              @click="confirmPullAll" style="color: var(--accent); font-size: 11px; flex-direction: column; gap: 2px;">
+          <!-- 얇은 사이드바 전용 다운로드(Pull) 대기 알림 -->
+          <template v-if="drive.currentNovel && remoteNewerFiles.length > 0">
+            <button class="thin-action-btn" title="모든 클라우드 새 내용 다운로드" @click="confirmPullAll"
+              style="color: var(--accent); font-size: 11px; flex-direction: column; gap: 2px;">
               <span style="font-size: 14px;">⬇️</span>
               <span style="font-weight: bold;">{{ remoteNewerFiles.length }}</span>
             </button>
@@ -54,8 +53,8 @@
           <template v-if="auth.userProfile">
             <button class="thin-avatar-btn" @click="showUserMenu = !showUserMenu" ref="userMenuRefThin">
               <img :src="auth.userProfile.picture" :alt="auth.userProfile.name" class="thin-avatar" />
-              <div v-if="syncQueue.isSyncing || getSyncStatusCount() > 0" class="thin-sync-indicator"
-                title="동기화 진행 중 / 대기 중"></div>
+              <div v-if="syncQueue.isSyncing || globalUnsyncedCount > 0 || remoteNewerFiles.length > 0"
+                class="thin-sync-indicator" title="동기화 진행 중 / 대기 중"></div>
             </button>
             <div class="user-menu-popup user-menu-popup-thin" v-if="showUserMenu">
               <button class="user-menu-item" @click="emit('open-logs'); showUserMenu = false"><span>📊</span>
@@ -84,12 +83,16 @@
         <div class="sidebar-header">
           <div class="sidebar-title">
             <span class="sidebar-icon">📚</span>
-            <span class="sidebar-name">Novel Up</span>
+            <span class="sidebar-name">{{ folderName }}</span>
           </div>
           <div v-if="pane.isMobile || pane.isSidebarOpen" style="display:flex;gap:2px;align-items:center;">
             <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
               title="드라이브로부터 받기">
               <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
+            </button>
+            <button v-if="globalUnsyncedCount > 0" class="btn-icon push-global-btn" @click="confirmGlobalPush"
+              :title="`모든 변경사항 클라우드에 반영 (${globalUnsyncedCount}건)`">
+              ⬆️
             </button>
             <button class="btn-icon" @click="pane.toggleSidebar()" title="사이드바 닫기"
               style="font-size: 14px; margin-left: 4px;">
@@ -104,15 +107,10 @@
           <button class="btn-icon" style="font-size:11px;padding:3px" @click="drive.error = null">✕</button>
         </div>
 
-        <!-- 🔄 동기화 배너 -->
-        <div class="sync-banner"
-          v-if="drive.currentNovel && (localUnsyncedFiles.length > 0 || remoteNewerFiles.length > 0)">
-          <button v-if="localUnsyncedFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmSyncAll"
-            title="모든 로컬 변경사항을 구글 드라이브에 업로드합니다">
-            ☁️⬆️ {{ localUnsyncedFiles.length }}개 업로드 대기
-          </button>
-          <button v-if="remoteNewerFiles.length > 0" class="btn btn-primary sync-all-btn" @click="confirmPullAll"
-            title="모든 구글 드라이브의 새 내용을 다운로드합니다" style="background-color: var(--accent-glow); border-color: transparent;">
+        <!-- 🔄 다운로드(Pull) 배너 (소설별) -->
+        <div class="sync-banner" v-if="drive.currentNovel && remoteNewerFiles.length > 0">
+          <button class="btn btn-primary sync-all-btn" @click="confirmPullAll" title="모든 구글 드라이브의 새 내용을 다운로드합니다"
+            style="background-color: var(--accent-glow); border-color: transparent;">
             ☁️⬇️ {{ remoteNewerFiles.length }}개 다운로드 대기
           </button>
         </div>
@@ -347,6 +345,7 @@ const drive = useDriveStore()
 const pane = usePaneStore()
 const ui = useUiStore()
 const syncQueue = useSyncQueueStore()
+const folderName = computed(() => import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp')
 
 const currentSidebarTab = ref('chapters') // 'chapters' | 'settings' | 'search'
 
@@ -356,9 +355,8 @@ function openWideWithTab(tab) {
   pane.toggleSidebar()
 }
 
-function getSyncStatusCount() {
-  return localUnsyncedFiles.value.length + remoteNewerFiles.value.length
-}
+// 전체 소설 통합 unsynced 건수 (syncQueue의 큐 기반)
+const globalUnsyncedCount = computed(() => syncQueue.queue.length)
 
 // 로딩 중이면 조작 잠금
 const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
@@ -399,29 +397,25 @@ const isDeletingId = ref(null) // 삭제 중인 파일 ID
 const syncTarget = ref(null)
 const isSyncing = ref(false)
 
-const isSyncingAll = ref(false)
 const isPullingAll = ref(false)
-
-const localUnsyncedFiles = computed(() =>
-  drive.files.filter(f => f.syncStatus === syncStatus.local_unsynced || f.syncStatus === syncStatus.pending_move || f.syncStatus === syncStatus.pending_delete)
-)
 
 const remoteNewerFiles = computed(() =>
   drive.files.filter(f => f.syncStatus === syncStatus.remote_newer || f.syncStatus === syncStatus.conflict)
 )
 
-async function confirmSyncAll() {
-  syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
+// 🔒 [수동 모드] 전체 소설 통합 Push 확인 모달
+async function confirmGlobalPush() {
+  syncTarget.value = null
   const ok = await ui.showConfirm({
-    title: '일괄 클라우드 업로드',
-    message: `현재 로컬에만 저장된 내용 <strong style="color:var(--accent)">${localUnsyncedFiles.value.length}개</strong>의 파일을<br>구글 드라이브에 모두 반영하시겠습니까?`,
+    title: '전체 클라우드 업로드',
+    message: `모든 소설에서 대기 중인 <strong style="color:var(--accent)">${globalUnsyncedCount.value}건</strong>의 변경사항을<br>클라우드에 반영하시겠습니까?`,
     confirmLabel: '모두 업로드',
   })
-  if (ok) await doSyncAllLocal()
+  if (ok) syncQueue.processQueue()
 }
 
 async function confirmPullAll() {
-  syncTarget.value = null // 🛠️ [FIX Bug 8] 개별 모달과 겹침 방지
+  syncTarget.value = null // [FIX Bug 8] 개별 모달과 겹침 방지
   const ok = await ui.showConfirm({
     title: '일괄 클라우드 다운로드',
     message: `클라우드에 있는 새로운 내용 <strong style="color:var(--accent)">${remoteNewerFiles.value.length}개</strong>의 파일을<br>로컬 기기로 모두 다운로드하시겠습니까?`,
@@ -430,35 +424,7 @@ async function confirmPullAll() {
   if (ok) await doPullAllRemote()
 }
 
-async function doSyncAllLocal() {
-  if (isSyncingAll.value) return
-  isSyncingAll.value = true
-  ui.showLoading('전체 클라우드 업로드 중...')
-  try {
-    // 🛠️ [FIX Bug 6/7] 폴더를 파일보다 먼저 push하여 chapterId 참조 오류 방지
-    const filesToSync = [...localUnsyncedFiles.value]
-      .sort((a, b) => (a.isFolder ? -1 : 1) - (b.isFolder ? -1 : 1))
-    for (const file of filesToSync) {
-      await drive.pushFile(file, true) // 일괄 동기화 중에는 개별 로그 업로드 생략
-    }
-
-    // 모든 원고 파일 업로드 완료 후, 마지막에 로그 파일 딱 한 번만 통합 업로드
-    if (filesToSync.length > 0) {
-      const logStore = (await import('../stores/logStore')).useLogStore()
-      await logStore.uploadToDrive()
-    }
-  } catch (error) {
-    console.error('일괄 업로드 실패:', error)
-    if (error.message.includes('동기화 로그인') || error.message.includes('TOKEN_EXPIRED')) {
-      auth.isExpired = true
-    } else {
-      ui.showAlert('업로드 중 오류가 발생했습니다: ' + error.message, '업로드 오류')
-    }
-  } finally {
-    ui.hideDialog()
-    isSyncingAll.value = false
-  }
-}
+// doSyncAllLocal 삭제 — 글로벌 Push는 syncQueue.processQueue()가 직접 처리
 
 async function doPullAllRemote() {
   if (isPullingAll.value) return
@@ -504,19 +470,9 @@ const currentIdx = computed(() =>
 
 function displayName(name) { return name.replace(/\.md$/, '') }
 
-
-
 async function refreshAll() {
   console.log('[Sidebar] refreshAll()')
-  try {
-    await drive.listNovelsRemote()
-  } catch (e) {
-    if (e.message === 'TOKEN_EXPIRED') {
-      auth.isExpired = true
-    } else {
-      console.error(e)
-    }
-  }
+  await drive.listNovelsRemote()
 }
 
 async function prevEpisode() {
@@ -660,23 +616,23 @@ async function proceedFolderImport() {
 }
 
 async function confirmDelete(file) {
-  const isOfflineCloudFile = !file.id.startsWith('local_') && !auth.isLoggedIn
-
+  const isLocalOnly = file.id.startsWith('local_')
   const isFolder = file.isFolder
   let message
-  if (isOfflineCloudFile) {
-    // 오프라인: 안내 메시지 포함
+
+  if (isLocalOnly) {
+    // 로컬 전용 파일
     if (isFolder) {
-      message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 삭제됩니다.</span><br><span style="font-size:12px;color:var(--text-muted)">📡 현재 오프라인 상태입니다. 로컬에서 즉시 삭제되고,<br>온라인 연결 시 클라우드에서도 자동 삭제됩니다.</span>`
+      message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 완전히 삭제됩니다.</span><br><span style="font-size:12px;color:var(--text-muted)">이 작업은 즉시 실행되며, 복구할 수 없습니다.</span>`
     } else {
-      message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를) 삭제합니다.<br><span style="font-size:12px;color:var(--text-muted)">📡 현재 오프라인 상태입니다. 로컬에서 즉시 삭제되고,<br>온라인 연결 시 클라우드에서도 자동 삭제됩니다.</span>`
+      message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를) 삭제합니다.<br><span style="font-size:12px;color:var(--danger)">이 작업은 즉시 실행되며, 복구할 수 없습니다.</span>`
     }
   } else {
-    // 온라인: 기존 메시지
+    // 클라우드 동기화 파일
     if (isFolder) {
-      message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 삭제됩니다.</span><br>정말 삭제하시겠습니까?`
+      message = `<strong style="color:var(--text-primary)">${file.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 파일이 기기 목록에서 삭제됩니다.</span><br><span style="font-size:12px;color:var(--text-muted)">이후 업로드(⬆️) 진행 시 클라우드에서도 삭제되며,<br>업로드 전까지는 드라이브에 원본이 보존됩니다.</span>`
     } else {
-      message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를)<br>삭제하면 Google Drive에서도 제거됩니다. 계속할까요?`
+      message = `<strong style="color:var(--text-primary)">${displayName(file.name)}</strong>을(를) 기기 목록에서 삭제합니다.<br><span style="font-size:12px;color:var(--text-muted)">이후 업로드(⬆️) 진행 시 클라우드에서도 삭제되며,<br>업로드 전까지는 드라이브에 원본이 보존됩니다.</span>`
     }
   }
 
@@ -730,15 +686,19 @@ async function confirmDelete(file) {
 }
 
 async function confirmDeleteNovel(novel) {
-  if (!novel.id.startsWith('local_') && !auth.isLoggedIn) {
-    ui.showAlert('클라우드에 동기화된 소설은 로그인 상태에서만 삭제할 수 있습니다.<br>오프라인 소설만 기기에서 삭제 가능합니다.', '오프라인 삭제 불가')
-    return
+  const isLocalOnly = novel.id.startsWith('local_')
+  let message
+
+  if (isLocalOnly) {
+    message = `<strong style="color:var(--text-primary)">${novel.name}</strong> 소설과<br><span style="color:var(--danger)">안에 있는 모든 화 파일이 완전히 삭제됩니다.</span><br><span style="font-size:12px;color:var(--text-muted)">이 작업은 즉시 실행되며, 복구할 수 없습니다.</span>`
+  } else {
+    message = `<strong style="color:var(--text-primary)">${novel.name}</strong> 소설을 기기 목록에서 삭제합니다.<br><span style="font-size:12px;color:var(--text-muted)">이후 업로드(⬆️) 진행 시 구글 드라이브에서도 폴더가 삭제되며,<br>업로드 전까지는 드라이브에 원본이 보존됩니다.</span>`
   }
 
   const ok = await ui.showConfirm({
     title: '⚠️ 소설 삭제',
-    message: `<strong style="color:var(--text-primary)">${novel.name}</strong> 폴더와<br><span style="color:var(--danger)">안에 있는 모든 화 파일이 삭제됩니다.</span><br>정말 삭제하시겠습니까?`,
-    confirmLabel: '완전 삭제',
+    message: message,
+    confirmLabel: isLocalOnly ? '완전 삭제' : '로컬 삭제',
     danger: true,
   })
   if (!ok) return
@@ -764,7 +724,7 @@ async function confirmDeleteNovel(novel) {
 async function handleLogout() {
   const ok = await ui.showConfirm({
     title: '로그아웃',
-    message: '정말 이 기기에서 계정을 <strong>영구 삭제</strong>하시겠습니까?<br><span style="font-size:12px;color:var(--danger)">주의: 모든 오프라인 로컈 데이터가 즉시 삭제됩니다!</span>',
+    message: '정말 이 기기에서 계정 정보를 <strong>완전 삭제</strong>하시겠습니까?<br><span style="font-size:12px;color:var(--danger)">주의: 모든 오프라인 로컈 데이터가 즉시 삭제됩니다!</span>',
     confirmLabel: '로그아웃',
     danger: true,
   })
@@ -1351,5 +1311,14 @@ async function selectNovel(novel) {
   flex-direction: column;
   height: 100%;
   width: 100%;
+}
+
+/* 글로벌 Push 버튼 */
+.push-global-btn {
+  position: relative;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 </style>

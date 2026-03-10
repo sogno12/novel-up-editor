@@ -3,8 +3,9 @@ import { ref } from 'vue'
 import { useDriveStore, syncStatus } from './drive'
 import { useLocalStore } from './local'
 
-
-// 백그라운드 구글 드라이브 업로드용 큐 (Concurrency Control & ID Swapping)
+// 구글 드라이브 업로드용 큐 (Concurrency Control & ID Swapping)
+// 🔒 [수동 모드] 큐는 사용자가 명시적으로 Push 버튼을 눌러야만 실행됩니다.
+// hydrateQueue()는 대기 목록만 채우고, processQueue()는 수동 호출 시에만 동작합니다.
 export const useSyncQueueStore = defineStore('syncQueue', () => {
     const isSyncing = ref(false)
     const queue = ref([]) // 로컬 DB의 local_unsynced 파일들의 ID 목록
@@ -14,6 +15,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
 
     // 로컬 DB에서 대기 중인 파일들을 스캔하여 큐에 올림 (주로 앱 시작 시 호출)
     async function hydrateQueue() {
+        console.log('[SyncQueue] Hydrating queue...')
         const localStore = useLocalStore()
         const allFiles = await localStore.getAllFilesLocal() || []
         const allNovels = await localStore.getNovelsLocal() || []
@@ -38,25 +40,25 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
         ]
 
         console.log(`[SyncQueue] Hydrated ${queue.value.length} pending (novels -> folders -> files).`)
-        if (queue.value.length > 0) processQueue()
+        // 🔒 [수동 모드] 큐만 채우고 자동 실행하지 않음. 사용자가 Push 버튼을 눌러야 processQueue() 실행됨.
     }
 
-    // 신규 수입된 파일들을 큐에 넣음
+    // 신규 수입된 파일들을 큐에 넣음 (자동 실행 없음)
     function enqueue(fileId) {
+        console.log(`[SyncQueue] Enqueueing ${fileId}`)
         if (!queue.value.includes(fileId)) {
             queue.value.push(fileId)
-            processQueue()
         }
     }
 
     async function processQueue() {
+        console.log(`[SyncQueue] Processing queue... (${queue.value.length} files)`)
         if (queue.value.length === 0 || activeUploads >= concurrencyLimit) return
 
-        // 🛠️ [FIX Bug 1] 토큰 만료/오프라인 상태에서 큐가 돌아가는 것을 차단
-        const { useAuthStore } = await import('./auth')
-        const auth = useAuthStore()
-        if (!auth.isLoggedIn || auth.isExpired) {
-            console.warn('[SyncQueue] 오프라인/만료 상태. 큐 실행을 건너뜁니다.')
+        if (!navigator.onLine) {
+            console.warn('[SyncQueue] 인터넷에 연결되어 있지 않습니다. 오프라인 상태.')
+            const { useUiStore } = await import('./uiStore')
+            useUiStore().showAlert('현재 오프라인 상태입니다.<br>인터넷 연결을 확인한 후 다시 시도해주세요.', '네트워크 오류')
             isSyncing.value = false
             return
         }
@@ -100,6 +102,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
 
     // 개별 파일 처리 로직 (Decryption & ID Swapping)
     async function handleUpload(fileId, driveStore) {
+        console.log(`[SyncQueue] Handling upload for ${fileId}`)
         try {
             const localStore = useLocalStore()
             let file = await localStore.getFileLocal(fileId)
@@ -120,16 +123,16 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
             }
 
             // 폴더는 내용 업로드 대상 아니지만, 신규 생성(local_unsynced)이나 이동/삭제는 처리해야 함
-            if (file.isFolder && !['pending_move', 'pending_delete', 'local_unsynced'].includes(file.syncStatus)) return true
+            if (file.isFolder && ![syncStatus.pending_move, syncStatus.pending_delete, syncStatus.local_unsynced].includes(file.syncStatus)) return true
 
             console.log(`[SyncQueue] Processing File/Folder: ${file.name} (status=${file.syncStatus})`)
 
             // 파일 상태에 따른 라우팅
-            if (file.syncStatus === 'pending_delete') {
+            if (file.syncStatus === syncStatus.pending_delete) {
                 // 클라우드 파일 지연 삭제 실행
                 await driveStore.deleteFileDirect(file.id)
                 console.log(`[SyncQueue] pending_delete 완료: ${file.name}`)
-            } else if (file.syncStatus === 'pending_move') {
+            } else if (file.syncStatus === syncStatus.pending_move) {
                 // 대상 폴더가 아직 로컬(업로드 안됨)이면 폴더를 먼저 처리하고 현재 파일은 뒤로
                 if (file.chapterId && file.chapterId.startsWith('local_')) {
                     const targetFolderId = file.chapterId
@@ -156,12 +159,9 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
         } catch (e) {
             console.error(`[SyncQueue] Failed to process ${fileId}:`, e)
 
-            // 🚨 [에러 핸들링] 2. 401 Token Expired 감지 시, 큐 루프 즉시 정지 및 Auth 모달 트리거
+            // 🚨 [에러 핸들링] 401 Token Expired 감지 시, 큐 루프 즉시 정지 및 갱신 UI 트리거
             if (e.message && (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED') || e.message.includes('동기화 로그인'))) {
-                console.warn('[SyncQueue] 401 Unauthorized 감지. 큐를 정지(Pause)하고 재로그인을 요청합니다.')
-                const { useAuthStore } = await import('./auth')
-                const auth = useAuthStore()
-                auth.isExpired = true // 모달만 띄우기
+                console.warn('[SyncQueue] 401 Unauthorized 감지. 갱신 UI(TokenExpiredModal) 호출을 위해 auth.isExpired = true 설정')
 
                 // 실패한 파일은 큐의 가장 앞에 다시 배치하여 재승인 직후 우선 처리되게 보장
                 if (!queue.value.includes(fileId)) queue.value.unshift(fileId)
@@ -170,11 +170,8 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
                 return false // 🚨 false를 리턴하여 processQueue의 상위 루프(then 체인)가 즉시 무한루프를 끊도록 강제함
             }
 
-            // 일반 네트웍/429 임시 에러인 경우는 딜레이를 주고 재시도 큐 맨 뒤로
-            setTimeout(() => {
-                if (!queue.value.includes(fileId)) queue.value.push(fileId)
-                processQueue()
-            }, 5000)
+            // 🔒 [수동 모드] 실패한 파일을 큐에 남겨두되, 자동 재시도하지 않음
+            if (!queue.value.includes(fileId)) queue.value.push(fileId)
 
             return true // 임시 에러이므로 다른 파일 개별 업로드는 계속 진행되어야 함
         }

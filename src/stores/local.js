@@ -63,7 +63,6 @@ export const useLocalStore = defineStore('local', () => {
     }
 
     // === 파일 암/복호화 로직 (filesDB 래핑) ===
-
     async function saveFileLocal(file) {
         if (!filesDB.value || !ephemeralPin.value) throw new Error("Database not mounted or key missing")
         const cleanFile = JSON.parse(JSON.stringify(toRaw(file)))
@@ -103,6 +102,7 @@ export const useLocalStore = defineStore('local', () => {
     }
 
     async function saveNovelsLocal(novelsList) {
+        console.log('[Local] saveNovelsLocal() novelsList', novelsList.length)
         if (!filesDB.value || !ephemeralPin.value) return
         const cleanList = JSON.parse(JSON.stringify(toRaw(novelsList)))
         const encryptedList = encryptData(cleanList, ephemeralPin.value)
@@ -112,8 +112,44 @@ export const useLocalStore = defineStore('local', () => {
     async function getNovelsLocal() {
         if (!filesDB.value || !ephemeralPin.value) return []
         const encryptedList = await filesDB.value.getItem('__NOVELS_LIST__')
-        if (!encryptedList) return []
-        return decryptData(encryptedList, ephemeralPin.value) || []
+        console.log('[Local] getNovelsLocal() encryptedList', encryptedList ? '존재' : 'null')
+
+        if (encryptedList) {
+            const result = decryptData(encryptedList, ephemeralPin.value)
+            if (result && result.length > 0) return result
+        }
+
+        // [FIX] __NOVELS_LIST__가 비었지만 파일 레코드가 존재하면 소설 목록 복구
+        console.warn('[Local] __NOVELS_LIST__ 비어있음 → 파일 레코드에서 소설 목록 복구 시도')
+        const allFiles = await getAllFilesLocal()
+        if (allFiles.length === 0) return []
+
+        const LOCAL_PREFIX = 'local_'
+        const novelIdMap = new Map()
+        for (const file of allFiles) {
+            if (file.novelId && !novelIdMap.has(file.novelId)) {
+                novelIdMap.set(file.novelId, {
+                    id: file.novelId,
+                    name: file.novelId.startsWith(LOCAL_PREFIX)
+                        ? `복구된 소설 (${file.novelId.slice(0, 16)}...)`
+                        : file.novelId.slice(0, 16),
+                    syncStatus: file.novelId.startsWith(LOCAL_PREFIX)
+                        ? 'local_unsynced'
+                        : 'synced',
+                    createdTime: new Date().toISOString(),
+                    _recovered: true
+                })
+            }
+        }
+
+        if (novelIdMap.size > 0) {
+            const recovered = Array.from(novelIdMap.values())
+            console.warn(`[Local] ✅ 소설 ${recovered.length}개 복구 완료:`, recovered.map(n => n.name))
+            await saveNovelsLocal(recovered)
+            return recovered
+        }
+
+        return []
     }
 
     // === 로그 암/복호화 로직 (logsDB 래핑) ===

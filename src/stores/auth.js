@@ -9,15 +9,18 @@ import { hashPin } from '../utils/crypto'
 
 export const useAuthStore = defineStore('auth', () => {
     const accessToken = ref(localStorage.getItem('google_access_token') || null)
+    const isExpired = ref(false) // 토큰 만료 여부
+    const isTokenExpiredModalOpen = ref(false) // 토큰 만료 및 재로그인 모달 오픈 여부
     const userProfile = ref(null) // Google 프로필 (온라인)
     const isLoading = ref(false)
     const tokenClient = shallowRef(null)
-    const isExpired = ref(false)
 
     // 로컬 프로필 인증 상태
     const viewState = ref('booting') // 'booting', 'profiles', 'pin_verify', 'pin_setup', 'editor'
 
-    const isLoggedIn = computed(() => !!accessToken.value)
+    // [FIX] 로그인(isLoggedIn) 판정 기준 변경: 
+    // 구글 토큰 유무가 아니라, 오프라인 PIN이든 온라인 연동이든 "에디터 화면에 정상 진입했는가?"로 판단
+    const isLoggedIn = computed(() => viewState.value === 'editor')
 
     const SCOPES = 'https://www.googleapis.com/auth/drive.file openid profile email'
 
@@ -226,38 +229,16 @@ export const useAuthStore = defineStore('auth', () => {
         }
     }
 
-    // 🚨 계정 전환/로그아웃 전 지연 동기화(Flush) 강제 실행 및 방어
+    // 🔒 [수동 모드] 계정 전환/로그아웃 전 큐 잔여 확인 (강제 실행 없음)
     async function checkSyncQueueBeforeLogout() {
         const syncQueue = useSyncQueueStore()
 
         // 큐에 대기 중인 항목이 없다면 안전함
-        if (syncQueue.queue.length === 0) return true
+        if (syncQueue.queue.length === 0 && !syncQueue.isSyncing) return true
 
-        console.warn(`[Auth] 로그아웃/전환 시도 중... 대기 중인 큐가 ${syncQueue.queue.length}개 있습니다. 강제 동기화를 시도합니다.`)
-
-        // 타임아웃 10초 설정
-        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 10000))
-
-        try {
-            syncQueue.processQueue() // 업로드 트리거
-
-            // 큐가 완전히 비워질 때까지 Polling으로 대기 (최대 10초)
-            const waitForQueue = new Promise((resolve) => {
-                const interval = setInterval(() => {
-                    if (syncQueue.queue.length === 0 && !syncQueue.isSyncing) {
-                        clearInterval(interval)
-                        resolve(true)
-                    }
-                }, 500)
-            })
-
-            await Promise.race([waitForQueue, timeout])
-            return true // 성공적으로 모두 올라감
-
-        } catch (e) {
-            console.error('[Auth] 강제 동기화 실패 또는 시간 초과:', e)
-            return false // 실패 (오프라인이거나 구글 서버 응답 없음)
-        }
+        // 큐에 남아있으면 경고만 표시 (자동 Flush 하지 않음)
+        console.warn(`[Auth] 로그아웃/전환 시도 중... 대기 중인 큐가 ${syncQueue.queue.length}개 있습니다.`)
+        return false
     }
 
     // === 계정 전환 (Switch Profile) ===
@@ -343,6 +324,6 @@ export const useAuthStore = defineStore('auth', () => {
 
     return {
         accessToken, userProfile, isLoggedIn, isLoading, isExpired, viewState,
-        login, logout, switchProfile, expireSession, initAuth, fetchProfile: _fetchProfile
+        login, logout, switchProfile, expireSession, initAuth, enterDevMode, fetchProfile: _fetchProfile
     }
 })

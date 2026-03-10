@@ -1,7 +1,7 @@
 <template>
-    <!-- 화 목록 헤더 -->
+    <!-- 목록 헤더 -->
     <div class="chapter-header">
-        <span class="chapter-label">화 목록</span>
+        <span class="chapter-label">목록</span>
         <div class="chapter-actions">
             <button class="btn-icon" @click="showNewFileModal = true" title="새 화/폴더 추가">＋</button>
             <button class="btn-icon split-pane-btn" @click="pane.toggleSplit()"
@@ -10,7 +10,7 @@
         </div>
     </div>
 
-    <!-- 화 목록 본문 -->
+    <!-- 목록 본문 -->
     <div class="sidebar-files">
         <div v-if="drive.isLoadingFiles" class="sidebar-loading">
             <span class="spin">⟳</span> 불러오는 중...
@@ -99,7 +99,7 @@
 
         <!-- 루트 드롭존: 폴더에서 쿠네 Root로 이동 -->
         <div class="root-drop-zone" :class="{ 'drag-over': dragOverFolderId === '__root__', 'is-dragging': isDragging }"
-            @dragover.prevent="onFolderDragOver('__root__')" @dragleave="onFolderDragLeave('__root__')"
+            @dragover.prevent="onFolderDragOver($event, '__root__')" @dragleave="onFolderDragLeave($event, '__root__')"
             @drop.prevent="onDropToFolder($event, null)">
             ↓ 본문(루트)로 이동
         </div>
@@ -107,7 +107,8 @@
         <!-- Root level files -->
         <div v-for="file in uncategorizedFiles" :key="file.id" class="file-item"
             :class="{ active: activeFile?.id === file.id, 'is-renaming': renamingId === file.id }" draggable="true"
-            @dragstart="onFileDragStart($event, file)" @dragend="onDragEnd" @click="handleFileClick(file)">
+            @dragstart="onFileDragStart($event, file, renamingId, isLocked)" @dragend="onDragEnd"
+            @click="handleFileClick(file)">
             <!-- 수정 모드: 이름 + 폴더 위치 동시 편집 -->
             <template v-if="renamingId === file.id">
                 <div class="rename-row" @click.stop>

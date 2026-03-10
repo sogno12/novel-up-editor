@@ -182,7 +182,7 @@
         <textarea v-else ref="textareaRef" class="md-textarea pane-content" :value="pane.content" :disabled="isLocked"
           placeholder="읽고 싶은 책이 있는데 아직 쓰여지지 않았다면, 당신이 써야 한다..." @input="onInput" spellcheck="false"></textarea>
         <!-- 에디터 내용 끝 부분에 바로 이어지는 다음 편 이동 배너 (공간 최적화 - 항상 하단 고정) -->
-        <div class="next-episode-banner-inline">
+        <div class="next-episode-banner-inline" v-if="currentFileIdx >= 0">
           <template v-if="nextFile">
             <div class="next-banner-label">
               다음 편 →
