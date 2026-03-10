@@ -11,16 +11,26 @@
     <div class="sidebar-files">
         <!-- 설정 폴더 아코디언 -->
         <template v-for="folder in visibleSettingFolders" :key="folder.id">
-            <div class="folder-header" @click="toggleFolder(folder.id)"
+            <div v-if="renamingId === folder.id" class="folder-header rename-mode" @click.stop>
+                <div class="rename-row" style="width: 100%;">
+                    <input :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft" class="file-rename-input"
+                        @keyup.enter="commitRename(folder)" @keyup.esc="cancelRename" />
+                    <!-- 설정 폴더 역시는 최상단 위치만 취급 -->
+                    <button class="btn-icon rename-ok" @mousedown.prevent="commitRename(folder)" title="확인">✔</button>
+                    <button class="btn-icon rename-cancel" @mousedown.prevent="cancelRename" title="취소">✕</button>
+                </div>
+            </div>
+            <div v-else class="folder-header" @click="toggleFolder(folder.id)"
                 :class="{ active: openFolders[folder.id], 'drag-over': dragOverFolderId === folder.id }"
                 @dragover.prevent="onFolderDragOver($event, folder.id)"
                 @dragleave="onFolderDragLeave($event, folder.id)" @drop.prevent="onDropToFolder($event, folder.id)">
                 <span class="folder-icon">{{ openFolders[folder.id] ? '📂' : '📁' }}</span>
                 <span class="folder-name">{{ folder.name }} [D:{{ folder.syncStatus }}]</span>
-                <span class="folder-actions">
-                    <button class="btn-icon file-delete" @click.stop="$emit('delete-file', folder)"
+                <div class="folder-actions" @click.stop>
+                    <button class="btn-icon folder-btn" @click.stop="startRename(folder)" title="이름 수정">✎</button>
+                    <button class="btn-icon folder-btn delete-btn" @click.stop="$emit('delete-file', folder)"
                         :disabled="isDeletingId === folder.id" title="삭제">✕</button>
-                </span>
+                </div>
             </div>
             <div class="folder-content" v-show="openFolders[folder.id]"
                 @dragover.prevent="onFolderDragOver($event, folder.id)"
@@ -384,9 +394,25 @@ async function createSettingFile() {
 }
 
 .folder-actions {
-    margin-left: auto;
     display: flex;
+    align-items: center;
     gap: 2px;
+}
+
+.folder-btn {
+    opacity: 0.7;
+    font-size: 12px;
+    color: var(--text-secondary);
+    transition: opacity var(--transition), color var(--transition);
+}
+
+.folder-btn:hover {
+    opacity: 1;
+    color: var(--accent-light);
+}
+
+.folder-btn.delete-btn:hover {
+    color: var(--danger);
 }
 
 .folder-content {
@@ -439,10 +465,6 @@ async function createSettingFile() {
     opacity: 1 !important;
 }
 
-.folder-header:hover .file-delete {
-    opacity: 0.7;
-}
-
 .file-rename {
     opacity: 0;
     font-size: 12px;
@@ -450,8 +472,7 @@ async function createSettingFile() {
     transition: opacity var(--transition);
 }
 
-.file-item:hover .file-rename,
-.folder-header:hover .file-rename {
+.file-item:hover .file-rename {
     opacity: 0.6;
 }
 

@@ -2,10 +2,12 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useAuthStore } from './auth'
 import { useLocalStore } from './local'
-import { useSyncQueueStore } from './syncQueue'
 
 const BASE = 'https://www.googleapis.com/drive/v3'
 const UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3'
+
+const SETTINGS_FOLDER_NAME = '_Settings'
+const LOCAL_SATRT_WITH = 'local_'
 
 // 파일 동기화 상태 상수 (모듈 레벨 export — 다른 파일에서 import 가능)
 export const syncStatus = {
@@ -59,6 +61,14 @@ export const useDriveStore = defineStore('drive', () => {
         return res
     }
 
+    // 🔒 로컬 ID 통합 생성기
+    function generateLocalId() {
+        if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+            return LOCAL_SATRT_WITH + crypto.randomUUID()
+        }
+        return LOCAL_SATRT_WITH + Date.now() + '_' + Math.floor(Math.random() * 1000000)
+    }
+
     // 🔒 Race Condition 방어: 동시 호출 시 한 번만 실행되도록 Promise 캐싱
     let _findRootPromise = null
 
@@ -99,7 +109,7 @@ export const useDriveStore = defineStore('drive', () => {
         return _findRootPromise
     }
 
-    // [초고속 로딩 지원] 오프라인 퍼스트 소설 목록 로딩 (로컬 DB 전용)
+    // 오프라인 퍼스트 소설 목록 로딩 (로컬 DB 전용)
     async function listNovelsLocal() {
         console.log('[Drive] listNovelsLocal()')
         isLoading.value = true
@@ -111,10 +121,11 @@ export const useDriveStore = defineStore('drive', () => {
             // 1. 오프라인 퍼스트: 로컬 DB에서 즉각 로드
             const localNovels = await localStore.getNovelsLocal()
             if (localNovels && localNovels.length > 0) {
-                novels.value = localNovels
+                // 삭제 예정 방어
+                novels.value = localNovels.filter(n => n.syncStatus !== 'pending_delete')
 
                 // 설정된 소설이 없으면 첫번째 선택
-                if (!currentNovel.value) {
+                if (!currentNovel.value && novels.value.length > 0) {
                     await selectNovel(novels.value[0])
                 }
             }
@@ -145,10 +156,22 @@ export const useDriveStore = defineStore('drive', () => {
             const q = encodeURIComponent(`'${rootFolderId.value}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`)
             const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=name`)
             const data = await res.json()
-            const fetched = (data.files || []).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+            // 클라우드와 로컬 대조: 로컬에 pending_delete가 마킹된 소설 제외
+            const localNovels = await localStore.getNovelsLocal() || []
+            const pendingDeletes = new Set(localNovels.filter(n => n.syncStatus === 'pending_delete').map(n => n.id))
+
+            const fetched = (data.files || [])
+                .filter(n => !pendingDeletes.has(n.id))
+                .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+            // pending_delete 상태 보존
+            const allToSave = [...fetched]
+            localNovels.filter(n => n.syncStatus === 'pending_delete').forEach(n => {
+                if (!allToSave.some(t => t.id === n.id)) allToSave.push(n)
+            })
 
             novels.value = fetched
-            await localStore.saveNovelsLocal(fetched)
+            await localStore.saveNovelsLocal(allToSave)
 
             if (currentNovel.value) {
                 const stillExists = novels.value.find(n => n.id === currentNovel.value.id)
@@ -322,7 +345,7 @@ export const useDriveStore = defineStore('drive', () => {
                         const folderInfo = cloudFolders.find(f => f.id === parentFolderId)
                         if (folderInfo) {
                             subFile.chapterName = folderInfo.name
-                            if (folderInfo.name === '_Settings') {
+                            if (folderInfo.name === SETTINGS_FOLDER_NAME) {
                                 subFile.isSetting = true
                             }
                         }
@@ -336,7 +359,7 @@ export const useDriveStore = defineStore('drive', () => {
                     const parentFolderId = subFold.parents ? subFold.parents[0] : null
                     if (parentFolderId) {
                         const folderInfo = cloudFolders.find(f => f.id === parentFolderId)
-                        if (folderInfo && folderInfo.name === '_Settings') {
+                        if (folderInfo && folderInfo.name === SETTINGS_FOLDER_NAME) {
                             subFold.isSetting = true
                         }
                         // 🔍 [진단] 폴더-부모 매칭
@@ -392,7 +415,7 @@ export const useDriveStore = defineStore('drive', () => {
                         novelId: id,
                         name: cFolder.name,
                         isFolder: true,
-                        isSettingFolder: cFolder.name === '_Settings' || cFolder.isSetting,
+                        isSettingFolder: cFolder.name === SETTINGS_FOLDER_NAME || cFolder.isSetting,
                         isSetting: cFolder.isSetting || false,
                         localModified: new Date(cFolder.modifiedTime).getTime()
                     }
@@ -491,54 +514,30 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     async function createNovel(name) {
-        const auth = useAuthStore()
         const localStore = useLocalStore()
 
-        // 1. 오프라인 퍼스트: 로컬에 먼저 소설 데이터 생성
-        const newNovelId = auth.isLoggedIn && !auth.isExpired
-            ? null // 온라인이면 구글 드라이브 ID를 받아서 쓸 것임
-            : `local_novel_${Date.now()}` // 오프라인이면 임시 ID 부여
-
-        let newFolder = { id: newNovelId, name: name, createdTime: new Date().toISOString() }
-        let settingsFolderId = `local_folder_${Date.now() + 1}`
-
-        if (auth.isLoggedIn && !auth.isExpired) {
-            // 2. 온라인(동기화 켜짐): 구글 드라이브에 소설 폴더 몾저 생성
-            if (!rootFolderId.value) await findOrCreateRootFolder()
-            try {
-                const res = await fetchWithAuth(`${BASE}/files`, {
-                    method: 'POST',
-                    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
-                })
-                newFolder = await res.json()
-
-                // 🚨 설정집 관리를 위한 "_Settings" 비밀 폴더 강제 생성
-                const settingsRes = await fetchWithAuth(`${BASE}/files`, {
-                    method: 'POST',
-                    body: JSON.stringify({ name: '_Settings', mimeType: 'application/vnd.google-apps.folder', parents: [newFolder.id] })
-                })
-                const settingsCloud = await settingsRes.json()
-                settingsFolderId = settingsCloud.id
-
-            } catch (error) {
-                console.error('구글 드라이브 소설 생성 실패, 오프라인 모드로 폴더 생성 유지', error)
-                if (!newFolder.id) newFolder.id = `local_novel_${Date.now()}`
-            }
+        // 1. 오프라인 퍼스트: 로컬에 임시 ID로 데이터 생성
+        const newNovelId = generateLocalId()
+        let newFolder = {
+            id: newNovelId,
+            name: name,
+            createdTime: new Date().toISOString(),
+            syncStatus: syncStatus.local_unsynced
         }
+        let settingsFolderId = generateLocalId()
 
-        // 🚨 로컬 DB에 설정 폴더 정보도 파일스토어 영역에 메타데이터로 기록 
-        // (filesDB를 같이 쓰되 isFolder 플래그 추가)
+        // 로컬 DB에 설정 폴더 기록
         const settingsFolderRecord = {
             id: settingsFolderId,
             novelId: newFolder.id,
-            name: '_Settings',
+            name: SETTINGS_FOLDER_NAME,
             isFolder: true,
-            isSettingFolder: true, // 숨김 폴더 식별용
+            isSettingFolder: true,
             localModified: Date.now()
         }
         await localStore.saveFileLocal(settingsFolderRecord)
 
-        // 3. 만들어진 소설 정보를 최상단 리스트에 추가하고 로컬에 저장
+        // 소설 목록 수정
         novels.value.push(newFolder)
         novels.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
         await localStore.saveNovelsLocal(novels.value)
@@ -596,16 +595,10 @@ export const useDriveStore = defineStore('drive', () => {
     async function createFile(name, options = {}) {
         if (!currentNovel.value) return
 
-        // isFolder 혹은 퀵 메모(json)가 아니면 .md를 강제합니다.
-        if (!options.isFolder && !name.endsWith('.md') && !name.endsWith('.json')) {
-            name = name + '.md'
-        }
-
         const localStore = useLocalStore()
 
-        const tempId = options.isFolder ? 'local_folder_' + Date.now() : 'local_' + Date.now()
         const newRecord = {
-            id: tempId,
+            id: generateLocalId(),
             novelId: currentNovel.value.id,
             name: name,
             content: options.content || '',
@@ -642,63 +635,37 @@ export const useDriveStore = defineStore('drive', () => {
     // 이름 변경
     async function renameFile(fileId, newName) {
         if (!newName.trim()) return
-        if (!newName.endsWith('.md')) newName = newName.trim() + '.md'
+
+        let finalName = newName.trim()
 
         const localStore = useLocalStore()
         const lFile = await localStore.getFileLocal(fileId)
         if (lFile) {
-            lFile.name = newName
-            lFile.syncStatus = 'local_unsynced'
+            lFile.name = finalName
+            lFile.syncStatus = syncStatus.local_unsynced
             lFile.localModified = Date.now()
             await localStore.saveFileLocal(lFile)
         }
 
-        const f = files.value.find(f => f.id === fileId)
-        if (f) f.name = newName
+        if (f) f.name = finalName
         files.value = [...files.value].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
     }
 
     async function deleteFile(fileId) {
-        const auth = useAuthStore()
         const localStore = useLocalStore()
-
-        const isLocalOnly = fileId.startsWith('local_')
-        const isOnline = auth.isLoggedIn && !auth.isExpired
+        const isLocalOnly = fileId.startsWith(LOCAL_SATRT_WITH)
 
         if (!isLocalOnly) {
-            if (isOnline) {
-                // ✅ 온라인: 즉시 클라우드 삭제
-                if (auth.isExpired) {
-                    auth.expireSession()
-                    auth.login()
-                    throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
-                }
-                try {
-                    await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
-                    console.log(`[Drive] Deleted remote file: ${fileId}`)
-                } catch (e) {
-                    console.error('[Drive] Failed to delete remote file:', e)
-                    if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
-                        auth.expireSession()
-                        auth.login()
-                        throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
-                    }
-                    throw e
-                }
-                // 온라인 삭제 성공 후 로컬도 삭제
-                await localStore.deleteFileLocal(fileId)
-            } else {
-                // 🔴 오프라인: 지연 삭제 마킹 (pending_delete)
-                const lFile = await localStore.getFileLocal(fileId)
-                if (lFile) {
-                    lFile.syncStatus = 'pending_delete'
-                    await localStore.saveFileLocal(lFile)
-                    console.log(`[Drive] 오프라인 삭제 예약: ${fileId} → pending_delete`)
-                }
-                // UI에서만 즉시 숨김 (로컬 DB 레코드는 유지하여 온라인 복귀 시 실제 삭제)
-                files.value = files.value.filter(f => f.id !== fileId)
-                return
+            // 지연 삭제 마킹 (pending_delete)
+            const lFile = await localStore.getFileLocal(fileId)
+            if (lFile) {
+                lFile.syncStatus = syncStatus.pending_delete
+                await localStore.saveFileLocal(lFile)
+                console.log(`[Drive] 삭제 예약: ${fileId} → ${syncStatus.pending_delete}`)
             }
+            // UI에서만 즉시 숨김 (로컬 DB 레코드는 유지하여 push 시 실제 삭제)
+            files.value = files.value.filter(f => f.id !== fileId)
+            return
         } else {
             // local_ 파일: 로컬에만 존재하므로 바로 삭제
             await localStore.deleteFileLocal(fileId)
@@ -739,9 +706,8 @@ export const useDriveStore = defineStore('drive', () => {
      * 5. 후처리: 로컬 DB(IndexedDB) 저장 및 메모리(files.value) 즉시 갱신.
      * @param {string} fileId - 이동할 파일/폴더의 ID
      * @param {string|null} newChapterId - 대상 폴더 ID (Root 이동 시 null)
-    */
+     */
     async function moveFile(fileId, newChapterId) {
-        const auth = useAuthStore()
         const localStore = useLocalStore()
 
         const lFile = await localStore.getFileLocal(fileId)
@@ -768,10 +734,7 @@ export const useDriveStore = defineStore('drive', () => {
         }
 
         const oldChapterId = lFile.chapterId || null
-        const isOnline = auth.isLoggedIn && !auth.isExpired
-        const isCloudFile = !fileId.startsWith('local_')
-        // 대상 폴더가 아직 로컬 전용이면(Drive에 없음) 온라인이어도 API 호출 불가
-        const isTargetFolderLocal = newChapterId && newChapterId.startsWith('local_')
+        const isCloudFile = !fileId.startsWith(LOCAL_SATRT_WITH)
         const currentStatus = lFile.syncStatus
 
         // ❌ conflict 상태 파일은 이동 차단 (충돌 해결 먼저)
@@ -784,81 +747,25 @@ export const useDriveStore = defineStore('drive', () => {
             return
         }
 
-        if (isOnline && isCloudFile && !isTargetFolderLocal) {
-            // 클라우드에 새 내용이 있는 채로 이동하면 내용을 먼저 Pull (Pull-Before-Move)
+        // 🔴 지연 이동 마킹 (오프라인 퍼스트)
+        lFile.chapterId = newChapterId
+        if (isCloudFile) {
             if (currentStatus === syncStatus.remote_newer) {
-                console.log(`[Drive] moveFile: remote_newer → Pull-Before-Move 실행`)
-                await pullFile(lFile)
-                // pullFile 이후 chapterId가 클라우드의 원래 위치로 덮어써집니다.
-                // 이동은 pull 이후에도 진행하도록 아래 코드를 계속 실행.
-            }
-            try {
-                // 새 부모 결정
-                let newParentId = newChapterId
-                if (!newParentId) {
-                    // Root 이동: 소설 폴더가 부모
-                    if (lFile.isSetting) {
-                        // 설정 Root = _Settings 폴더
-                        const sf = files.value.find(f => f.isFolder && f.name === '_Settings' && f.novelId === lFile.novelId)
-                        newParentId = sf ? sf.id : lFile.novelId
-                    } else {
-                        newParentId = currentNovel.value?.id || lFile.novelId
-                    }
-                }
-
-                let removeParentId = oldChapterId
-                // oldChapterId가 local_folder라면 removeParentId를 로컬에서만 처리, drive 처리 불필요
-                if (oldChapterId && oldChapterId.startsWith('local_')) {
-                    removeParentId = null
-                }
-                if (!removeParentId) {
-                    // 이전 위치가 Root였을 경우
-                    if (lFile.isSetting) {
-                        const sf = files.value.find(f => f.isFolder && f.name === '_Settings' && f.novelId === lFile.novelId)
-                        removeParentId = sf ? sf.id : lFile.novelId
-                    } else {
-                        removeParentId = currentNovel.value?.id || lFile.novelId
-                    }
-                }
-
-                await fetchWithAuth(
-                    `${BASE}/files/${fileId}?addParents=${newParentId}&removeParents=${removeParentId}&fields=id,parents`,
-                    { method: 'PATCH', body: JSON.stringify({}) }
-                )
-                console.log(`[Drive] moveFile: 클라우드 이동 완료 ${fileId} → ${newParentId}`)
-
-                lFile.chapterId = newChapterId
-                lFile.syncStatus = syncStatus.synced
-
-            } catch (e) {
-                console.error('[Drive] moveFile 클라우드 이동 실패:', e)
-                if (e.message && (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED'))) {
-                    auth.isExpired = true
-                }
-                throw e
+                lFile.syncStatus = syncStatus.remote_newer_moved
+                lFile.pendingRemoveParentId = oldChapterId
+                console.log(`[Drive] moveFile: 오프라인 remote_newer 이동 → remote_newer_moved ${fileId}`)
+            } else {
+                lFile.syncStatus = syncStatus.pending_move
+                lFile.pendingRemoveParentId = oldChapterId
+                console.log(`[Drive] moveFile: 오프라인 이동 예약 ${fileId} → chapterId=${newChapterId}`)
             }
         } else {
-            // 🔴 오프라인 or 로컬 전용 파일: 지연 이동 마킹
-            lFile.chapterId = newChapterId
-            if (isCloudFile) {
-                if (currentStatus === syncStatus.remote_newer) {
-                    // 클라우드에 새 내용 + 로컬 위치 변경 → remote_newer_moved
-                    lFile.syncStatus = syncStatus.remote_newer_moved
-                    lFile.pendingRemoveParentId = oldChapterId
-                    console.log(`[Drive] moveFile: 오프라인 remote_newer 이동 → remote_newer_moved ${fileId}`)
-                } else {
-                    lFile.syncStatus = syncStatus.pending_move
-                    lFile.pendingRemoveParentId = oldChapterId  // 이전 부모 ID 보존 (Drive PATCH 시 필요)
-                    console.log(`[Drive] moveFile: 오프라인 이동 예약 ${fileId} → chapterId=${newChapterId}`)
-                }
-            } else {
-                lFile.syncStatus = syncStatus.local_unsynced
-            }
+            lFile.syncStatus = syncStatus.local_unsynced
         }
 
         await localStore.saveFileLocal(lFile)
 
-        // 메모리(files.value) 즉시 반영 → computed 자동 재계산
+        // 메모리 즉시 반영
         const idx = files.value.findIndex(f => f.id === fileId)
         if (idx !== -1) {
             files.value[idx] = { ...files.value[idx], chapterId: newChapterId }
@@ -866,50 +773,200 @@ export const useDriveStore = defineStore('drive', () => {
     }
 
     async function deleteNovel(novelId) {
-        const auth = useAuthStore()
+        const localStore = useLocalStore()
+        const isLocalOnly = novelId.startsWith(LOCAL_SATRT_WITH)
 
-        if (!novelId.startsWith('local_')) {
-            if (!auth.isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
+        if (isLocalOnly) {
+            // 로컬 전용 소설은 즉시 삭제
+            novels.value = novels.value.filter(n => n.id !== novelId)
+            let savedNovels = await localStore.getNovelsLocal() || []
+            savedNovels = savedNovels.filter(n => n.id !== novelId)
+            await localStore.saveNovelsLocal(savedNovels)
 
-            if (auth.isExpired) {
-                auth.expireSession()
-                auth.login()
-                throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
+            // 관련 파일도 로컬 DB에서 즉각 삭제
+            const allLocalFiles = await localStore.getAllFilesLocal()
+            const toDelete = allLocalFiles.filter(f => f.novelId === novelId)
+            for (const f of toDelete) {
+                await localStore.deleteFileLocal(f.id)
             }
+        } else {
+            // 클라우드 연동 소설은 지연 삭제 (pending_delete) 마킹
+            let savedNovels = await localStore.getNovelsLocal() || []
+            const target = savedNovels.find(n => n.id === novelId)
+            if (target) {
+                target.syncStatus = syncStatus.pending_delete
+                await localStore.saveNovelsLocal(savedNovels)
+            }
+            novels.value = novels.value.filter(n => n.id !== novelId)
 
-            try {
-                await fetchWithAuth(`${BASE}/files/${novelId}`, { method: 'DELETE' })
-            } catch (e) {
-                if (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED')) {
-                    auth.expireSession()
-                    auth.login()
-                    throw new Error("토큰이 만료되어 재로그인이 필요합니다.")
-                }
-                throw e
+            // 하위 파일들도 모두 pending_delete 마킹 (클라우드에도 지워질 수 있도록)
+            const allLocalFiles = await localStore.getAllFilesLocal()
+            const toDelete = allLocalFiles.filter(f => f.novelId === novelId)
+            for (const f of toDelete) {
+                f.syncStatus = syncStatus.pending_delete
+                await localStore.saveFileLocal(f)
             }
         }
 
-        novels.value = novels.value.filter(n => n.id !== novelId)
         if (currentNovel.value?.id === novelId) {
             currentNovel.value = null
             files.value = []
+            if (novels.value.length > 0) {
+                await selectNovel(novels.value[0])
+            }
         }
+    }
+
+    // 소설 동기화 처리 전담 함수
+    async function pushNovel(novel) {
+        if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
+        const localStore = useLocalStore()
+
+        // 이미 동기화가 진행 중이라면 Lock
+        if (_pushPromises.has(novel.id)) {
+            await _pushPromises.get(novel)
+            return novel
+        }
+
+        const promise = (async () => {
+            if (!rootFolderId.value) await findOrCreateRootFolder()
+
+            // 1. 삭제 예정 (pending_delete)
+            if (novel.syncStatus === syncStatus.pending_delete) {
+                if (!novel.id.startsWith(LOCAL_SATRT_WITH)) {
+                    try {
+                        await fetchWithAuth(`${BASE}/files/${novel.id}`, { method: 'DELETE' })
+                    } catch (e) {
+                        if (e.status !== 404) throw e
+                    }
+                }
+
+                // 로컬 진짜 삭제
+                let savedNovels = await localStore.getNovelsLocal() || []
+                savedNovels = savedNovels.filter(n => n.id !== novel.id)
+                await localStore.saveNovelsLocal(savedNovels)
+
+                // 메모리상에 아직 있다면 완전히 지우기
+                novels.value = novels.value.filter(n => n.id !== novel.id)
+                return null
+            }
+
+            // 2. 신규 생성 (local_)
+            if (novel.id.startsWith(LOCAL_SATRT_WITH)) {
+                console.log('☁️ 신규 소설 폴더를 구글 드라이브에 생성합니다:', novel.name)
+                const res = await fetchWithAuth(`${BASE}/files`, {
+                    method: 'POST',
+                    body: JSON.stringify({ name: novel.name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
+                })
+                const cloudFolder = await res.json()
+
+                const oldNovelId = novel.id
+                novel.id = cloudFolder.id
+                novel.syncStatus = syncStatus.synced
+
+                if (currentNovel.value?.id === oldNovelId) {
+                    currentNovel.value.id = cloudFolder.id
+                }
+
+                files.value.forEach(f => {
+                    if (f.novelId === oldNovelId) f.novelId = cloudFolder.id
+                })
+
+                const allLocalFiles = await localStore.getAllFilesLocal()
+                for (const lFile of allLocalFiles) {
+                    if (lFile.novelId === oldNovelId) {
+                        lFile.novelId = cloudFolder.id
+                        await localStore.saveFileLocal(lFile)
+                    }
+                }
+
+                let savedNovels = await localStore.getNovelsLocal() || []
+                const targetIdx = savedNovels.findIndex(n => n.id === oldNovelId)
+                if (targetIdx !== -1) {
+                    savedNovels[targetIdx] = novel
+                } else {
+                    savedNovels.push(novel)
+                }
+                await localStore.saveNovelsLocal(savedNovels)
+
+                return novel
+            }
+
+            // 3. 이름 수정 (PATCH)
+            if (novel.syncStatus === syncStatus.local_unsynced) {
+                console.log('☁️ 소설 이름 변경 클라우드 반영:', novel.name)
+                await fetchWithAuth(`${BASE}/files/${novel.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ name: novel.name })
+                })
+                novel.syncStatus = syncStatus.synced
+
+                let savedNovels = await localStore.getNovelsLocal() || []
+                const target = savedNovels.find(n => n.id === novel.id)
+                if (target) {
+                    target.syncStatus = syncStatus.synced
+                    await localStore.saveNovelsLocal(savedNovels)
+                }
+                return novel
+            }
+
+            return novel
+        })()
+
+        _pushPromises.set(novel.id, promise)
+        try {
+            return await promise
+        } finally {
+            _pushPromises.delete(novel.id)
+        }
+    }
+
+    const _pushPromises = new Map()
+
+    // 소설 이름 변경
+    async function renameNovel(novelId, newName) {
+        if (!newName.trim()) return
 
         const localStore = useLocalStore()
-        await localStore.saveNovelsLocal(novels.value)
 
-        // 로컬 DB에 남아있는 해당 소설의 모든 하위 파일/폴더 삭제
-        const allLocalFiles = await localStore.getAllFilesLocal()
-        const toDelete = allLocalFiles.filter(f => f.novelId === novelId)
-        for (const f of toDelete) {
-            await localStore.deleteFileLocal(f.id)
+        // 1. 메모리 업데이트
+        const targetNovel = novels.value.find(n => n.id === novelId)
+        if (targetNovel) {
+            targetNovel.name = newName
+            targetNovel.syncStatus = syncStatus.local_unsynced
         }
+        if (currentNovel.value?.id === novelId) {
+            currentNovel.value.name = newName
+            currentNovel.value.syncStatus = syncStatus.local_unsynced
+        }
+        novels.value.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+
+        // 2. 로컬 DB 업데이트
+        await localStore.saveNovelsLocal(novels.value)
     }
 
     // (명시적 통신) ☁️⬆️ 로컬 변경분을 구글 드라이브로 업로드 (Push)
     async function pushFile(file, skipLogUpload = false) {
         if (!useAuthStore().isLoggedIn) throw new Error("동기화 로그인이 필요합니다.")
 
+        // 🚨 동일 파일에 대한 동시 다발적 Push(예: 부모 폴더 연쇄 Push)로 인한 중복 생성 방지 Lock
+        if (_pushPromises.has(file.id)) {
+            await _pushPromises.get(file.id)
+            return
+        }
+
+        const promise = _doPushFile(file, skipLogUpload)
+        _pushPromises.set(file.id, promise)
+        try {
+            await promise
+        } finally {
+            _pushPromises.delete(file.id)
+            // 파일 ID가 교체(Swapped)된 경우를 위해 구 ID로 들어간 Map 정리 (새 ID는 어차피 끝난 후라 문제 없음)
+            _pushPromises.delete(file.id)
+        }
+    }
+
+    async function _doPushFile(file, skipLogUpload) {
         try {
             const localStore = useLocalStore()
 
@@ -918,63 +975,27 @@ export const useDriveStore = defineStore('drive', () => {
             const freshContent = dbFile ? (dbFile.content || '') : (file.content || '')
 
             // 0. 부모 소설 폴더가 아직 로컬에만 있는 경우 (오프라인 생성 후 첫 동기화)
-            if (file.novelId && file.novelId.startsWith('local_novel_')) {
+            if (file.novelId && file.novelId.startsWith(LOCAL_SATRT_WITH)) {
                 const novelIndex = novels.value.findIndex(n => n.id === file.novelId)
                 if (novelIndex !== -1) {
                     const novel = novels.value[novelIndex]
-                    if (!rootFolderId.value) await findOrCreateRootFolder()
 
-                    console.log('☁️ 부모 소설 폴더를 구글 드라이브에 먼저 생성합니다...')
-                    const res = await fetchWithAuth(`${BASE}/files`, {
-                        method: 'POST',
-                        body: JSON.stringify({ name: novel.name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
-                    })
-                    const cloudFolder = await res.json()
-
-                    const oldNovelId = novel.id
-                    novel.id = cloudFolder.id
-
-                    // 현재 선택된 소설이라면 업데이트
-                    if (currentNovel.value?.id === oldNovelId) {
-                        currentNovel.value.id = cloudFolder.id
+                    const pushedNovel = await pushNovel(novel)
+                    if (pushedNovel) {
+                        file.novelId = pushedNovel.id
                     }
-
-                    // 메모리 상의 파일들의 novelId 업데이트
-                    files.value.forEach(f => {
-                        if (f.novelId === oldNovelId) {
-                            f.novelId = cloudFolder.id
-                        }
-                    })
-
-                    // 로컬 DB 전체 순회하며 파일들의 novelId 갱신
-                    const allLocalFiles = await localStore.getAllFilesLocal()
-                    for (const lFile of allLocalFiles) {
-                        if (lFile.novelId === oldNovelId) {
-                            lFile.novelId = cloudFolder.id
-                            await localStore.saveFileLocal(lFile)
-                        }
-                    }
-
-                    // 메타데이터(폴더 리스트) 저장
-                    await localStore.saveNovelsLocal(novels.value)
-
-                    // 현재 push 중인 file 객체의 novelId 갱신
-                    file.novelId = cloudFolder.id
                 }
             }
 
-            // [에러수정] crypto.randomUUID()로 생성된 ID는 local_ 로 시작하지 않음. 정규식으로 UUID 판별 추가
-            const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(file.id);
-
-            // 새로운 폴더 혹은 파일인지 확인
-            if (file.id.startsWith('local_') || isUUID) {
+            // 새로운 폴더 혹은 파일인지 확인 (일원화된 ID 체계)
+            if (file.id.startsWith(LOCAL_SATRT_WITH)) {
 
                 // 🚨 폴더 생성 로직 분기
                 if (file.isFolder) {
                     let parentId = file.novelId
                     if (file.isSetting) {
                         const allLocalFiles = await localStore.getAllFilesLocal()
-                        const sf = allLocalFiles.find(f => f.isFolder && f.name === '_Settings' && f.novelId === file.novelId)
+                        const sf = allLocalFiles.find(f => f.isFolder && f.name === SETTINGS_FOLDER_NAME && f.novelId === file.novelId)
                         if (sf) parentId = sf.id
                     }
 
@@ -1009,8 +1030,8 @@ export const useDriveStore = defineStore('drive', () => {
                     // 일반 파일 생성
                     let parentId = file.chapterId
 
-                    // 🛠️ [FIX Bug 6/7] 파일의 부모 폴더가 아직 로컬 ID인 경우, 폴더를 먼저 push
-                    if (parentId && (parentId.startsWith('local_folder_') || /^[0-9a-f]{8}-/i.test(parentId))) {
+                    // 🛠️ 파일의 부모 폴더가 아직 로컬 ID인 경우, 폴더를 먼저 push
+                    if (parentId && parentId.startsWith(LOCAL_SATRT_WITH)) {
                         const parentFolder = files.value.find(f => f.id === parentId && f.isFolder)
                         if (parentFolder) {
                             console.log(`☁️ 하위 파일의 부모 폴더를 먼저 push합니다: ${parentFolder.name}`)
@@ -1024,7 +1045,7 @@ export const useDriveStore = defineStore('drive', () => {
                     if (!parentId) {
                         if (file.isSetting) {
                             const allLocalFiles = await localStore.getAllFilesLocal()
-                            const sf = allLocalFiles.find(f => f.isFolder && f.name === '_Settings' && f.novelId === file.novelId && !f.chapterId)
+                            const sf = allLocalFiles.find(f => f.isFolder && f.name === SETTINGS_FOLDER_NAME && f.novelId === file.novelId && !f.chapterId)
                             parentId = sf ? sf.id : file.novelId
                         } else {
                             parentId = file.novelId
@@ -1059,7 +1080,7 @@ export const useDriveStore = defineStore('drive', () => {
                         if (file.isSetting) {
                             const localStore = useLocalStore()
                             const allLocal = await localStore.getAllFilesLocal()
-                            const sf = allLocal.find(f => f.isFolder && f.name === '_Settings' && f.novelId === file.novelId)
+                            const sf = allLocal.find(f => f.isFolder && f.name === SETTINGS_FOLDER_NAME && f.novelId === file.novelId)
                             newParentId = sf ? sf.id : file.novelId
                         } else {
                             newParentId = currentNovel.value?.id || file.novelId
@@ -1071,7 +1092,7 @@ export const useDriveStore = defineStore('drive', () => {
                         if (file.isSetting) {
                             const localStore = useLocalStore()
                             const allLocal = await localStore.getAllFilesLocal()
-                            const sf = allLocal.find(f => f.isFolder && f.name === '_Settings' && f.novelId === file.novelId)
+                            const sf = allLocal.find(f => f.isFolder && f.name === SETTINGS_FOLDER_NAME && f.novelId === file.novelId)
                             removeParentId = sf ? sf.id : file.novelId
                         } else {
                             removeParentId = currentNovel.value?.id || file.novelId
@@ -1087,12 +1108,22 @@ export const useDriveStore = defineStore('drive', () => {
                     delete file.pendingRemoveParentId
 
                 } else if (!file.isFolder) {
-                    // 일반 내용 업데이트 (기존 로직)
+                    // 일반 내용 업데이트 (기존 로직) + 이름 메타데이터 함께 업데이트
                     const mimeType = file.name.endsWith('.json') ? 'application/json' : 'text/markdown'
-                    await fetchWithAuth(`${UPLOAD_BASE}/files/${file.id}?uploadType=media`, {
+                    const meta = { name: file.name }
+                    const form = new FormData()
+                    form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
+                    form.append('file', new Blob([freshContent], { type: mimeType }))
+
+                    await fetchWithAuth(`${UPLOAD_BASE}/files/${file.id}?uploadType=multipart`, {
                         method: 'PATCH',
-                        headers: { 'Content-Type': mimeType },
-                        body: freshContent
+                        body: form
+                    })
+                } else if (file.isFolder) {
+                    // 폴더는 메타데이터(name)만 업데이트
+                    await fetchWithAuth(`${BASE}/files/${file.id}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ name: file.name })
                     })
                 }
             }
@@ -1202,9 +1233,7 @@ export const useDriveStore = defineStore('drive', () => {
             existingNames.push(finalName) // 그 다음 순회 충돌 방지
 
             // 3. 로컬 DB에 암호화 저장 시도 (오프라인 퍼스트)
-            const uuid = typeof crypto !== 'undefined' && crypto.randomUUID
-                ? 'local_' + crypto.randomUUID()
-                : 'local_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
+            const uuid = generateLocalId()
 
             const newFile = {
                 id: uuid,
@@ -1213,7 +1242,7 @@ export const useDriveStore = defineStore('drive', () => {
                 content: impFile.content,
                 chapterId: targetChapterId || null,
                 localModified: Date.now(),
-                syncStatus: 'local_unsynced' // 큐의 트리거 키워드
+                syncStatus: syncStatus.local_unsynced // 큐의 트리거 키워드
             }
 
             // IndexedDB에 암호화하여 즉각 저장됨
@@ -1237,7 +1266,7 @@ export const useDriveStore = defineStore('drive', () => {
         isLoading, isLoadingFiles, error,
         listNovels, listNovelsLocal, listNovelsRemote, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
-        updateFile, pushFile, pullFile, deleteFile, deleteFileDirect, deleteNovel, renameFile, moveFile,
+        updateFile, pushFile, pushNovel, pullFile, deleteFile, deleteFileDirect, deleteNovel, renameNovel, renameFile, moveFile,
         getOrCreateLogFile, readLogFile, updateLogFile, resetStore,
         enqueueImportedFiles,
         _dumpLocalFileTree  // 진단용 export

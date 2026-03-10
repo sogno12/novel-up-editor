@@ -15,19 +15,29 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     // 로컬 DB에서 대기 중인 파일들을 스캔하여 큐에 올림 (주로 앱 시작 시 호출)
     async function hydrateQueue() {
         const localStore = useLocalStore()
-        const allFiles = await localStore.getAllFilesLocal()
-        const pending = allFiles.filter(f =>
+        const allFiles = await localStore.getAllFilesLocal() || []
+        const allNovels = await localStore.getNovelsLocal() || []
+
+        const pendingFiles = allFiles.filter(f =>
             [syncStatus.local_unsynced, syncStatus.pending_delete, syncStatus.pending_move].includes(f.syncStatus)
         )
-        // 폴더(isFoloder=true, local_unsynced)를 먼저 처리 → 하위 파일 이동 시 부모 폴더 ID가 확정되어야 함
-        pending.sort((a, b) => {
+        const pendingNovels = allNovels.filter(n =>
+            [syncStatus.local_unsynced, syncStatus.pending_delete].includes(n.syncStatus)
+        )
+
+        // 소설(novel) 객체들을 맨 앞에 두고, 그 다음 폴더, 그다음 파일 순서로 정렬
+        pendingFiles.sort((a, b) => {
             const aIsFolder = a.isFolder ? 0 : 1
             const bIsFolder = b.isFolder ? 0 : 1
             return aIsFolder - bIsFolder
         })
-        queue.value = pending.map(f => f.id)
 
-        console.log(`[SyncQueue] Hydrated ${queue.value.length} pending (folders first). unsynced=${pending.filter(f => f.syncStatus === syncStatus.local_unsynced).length}, del=${pending.filter(f => f.syncStatus === syncStatus.pending_delete).length}, move=${pending.filter(f => f.syncStatus === syncStatus.pending_move).length}`)
+        queue.value = [
+            ...pendingNovels.map(n => n.id),
+            ...pendingFiles.map(f => f.id)
+        ]
+
+        console.log(`[SyncQueue] Hydrated ${queue.value.length} pending (novels -> folders -> files).`)
         if (queue.value.length > 0) processQueue()
     }
 
@@ -92,14 +102,27 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     async function handleUpload(fileId, driveStore) {
         try {
             const localStore = useLocalStore()
-            const file = await localStore.getFileLocal(fileId)
+            let file = await localStore.getFileLocal(fileId)
+            let isNovel = false
+
+            if (!file) {
+                const novels = await localStore.getNovelsLocal() || []
+                file = novels.find(n => n.id === fileId)
+                if (file) isNovel = true
+            }
 
             if (!file) return true // 삭제되었거나 없는 경우 다음 큐 진행용으로 true 리턴
+
+            if (isNovel) {
+                console.log(`[SyncQueue] Processing Novel: ${file.name} (status=${file.syncStatus})`)
+                await driveStore.pushNovel(file)
+                return true
+            }
 
             // 폴더는 내용 업로드 대상 아니지만, 신규 생성(local_unsynced)이나 이동/삭제는 처리해야 함
             if (file.isFolder && !['pending_move', 'pending_delete', 'local_unsynced'].includes(file.syncStatus)) return true
 
-            console.log(`[SyncQueue] Processing: ${file.name} (status=${file.syncStatus})`)
+            console.log(`[SyncQueue] Processing File/Folder: ${file.name} (status=${file.syncStatus})`)
 
             // 파일 상태에 따른 라우팅
             if (file.syncStatus === 'pending_delete') {

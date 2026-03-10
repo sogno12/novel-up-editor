@@ -31,18 +31,30 @@
         <!-- 1-Depth 폴더 구조 -->
         <template v-for="folder in visibleFolders" :key="folder.id">
             <!-- 폴더 헤더: 드롭 타겟 -->
-            <div class="folder-header" @click="toggleFolder(folder.id)"
+            <div v-if="renamingId === folder.id" class="folder-header rename-mode" @click.stop>
+                <div class="rename-row" style="width: 100%;">
+                    <input :ref="el => { if (el) renameInputRef = el }" v-model="renameDraft" class="file-rename-input"
+                        @keyup.enter="commitRename(folder)" @keyup.esc="cancelRename" />
+                    <!-- 폴더는 최상단(null) 위치만 가능하므로 select 생략 -->
+                    <button class="btn-icon rename-ok" @mousedown.prevent="commitRename(folder)" title="확인">✔</button>
+                    <button class="btn-icon rename-cancel" @mousedown.prevent="cancelRename" title="취소">✕</button>
+                </div>
+            </div>
+            <div v-else class="folder-header" @click="toggleFolder(folder.id)"
                 :class="{ active: openFolders[folder.id], 'drag-over': dragOverFolderId === folder.id }"
                 @dragover.prevent="onFolderDragOver($event, folder.id)"
                 @dragleave="onFolderDragLeave($event, folder.id)" @drop.prevent="onDropToFolder($event, folder.id)">
                 <span class="folder-icon">{{ openFolders[folder.id] ? '📂' : '📁' }}</span>
                 <span class="folder-name">{{ folder.name }} [D:{{ folder.syncStatus }}]</span>
                 <span class="folder-count">({{ getFilesByFolder(folder.id).length }})</span>
-                <button class="btn-icon file-delete" @click.stop="$emit('delete-file', folder)"
-                    :disabled="isDeletingId === folder.id" title="폴더 삭제">
-                    <span v-if="isDeletingId === folder.id" class="spin" style="font-size:10px">⟳</span>
-                    <span v-else>✕</span>
-                </button>
+                <div class="folder-actions" @click.stop>
+                    <button class="btn-icon folder-btn" @click.stop="startRename(folder)" title="이름 수정">✎</button>
+                    <button class="btn-icon folder-btn delete-btn" @click.stop="$emit('delete-file', folder)"
+                        :disabled="isDeletingId === folder.id" title="폴더 삭제">
+                        <span v-if="isDeletingId === folder.id" class="spin" style="font-size:10px">⟳</span>
+                        <span v-else>✕</span>
+                    </button>
+                </div>
                 <span class="folder-chevron">{{ openFolders[folder.id] ? '▼' : '▶' }}</span>
             </div>
 
@@ -589,10 +601,33 @@ async function createFile() {
     flex-shrink: 0;
 }
 
+.folder-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.folder-btn {
+    opacity: 0.7;
+    font-size: 12px;
+    color: var(--text-secondary);
+    transition: opacity var(--transition), color var(--transition);
+}
+
+.folder-btn:hover {
+    opacity: 1;
+    color: var(--accent-soft);
+}
+
+.folder-btn.delete-btn:hover {
+    color: var(--danger);
+}
+
 .folder-chevron {
     font-size: 9px;
     color: var(--text-muted);
     flex-shrink: 0;
+    margin-left: 4px;
 }
 
 .folder-content {
@@ -654,11 +689,6 @@ async function createFile() {
     font-size: 11px;
     color: var(--danger);
     transition: opacity var(--transition);
-}
-
-.file-item:hover .file-delete,
-.folder-header:hover .file-delete {
-    opacity: 0.7;
 }
 
 .file-delete:hover {
