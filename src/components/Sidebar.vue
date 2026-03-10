@@ -23,13 +23,15 @@
         </button>
 
         <!-- 중앙 (탭 네비게이션) -->
-        <div class="thin-middle" v-if="drive.currentNovel">
-          <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'chapters' }"
-            @click="openWideWithTab('chapters')" title="목차">📖</button>
-          <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'settings' }"
-            @click="openWideWithTab('settings')" title="설정집">📚</button>
-          <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'search' }"
-            @click="openWideWithTab('search')" title="검색">🔍</button>
+        <div class="thin-middle">
+          <template v-if="drive.currentNovel">
+            <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'chapters' }"
+              @click="openWideWithTab('chapters')" title="목차">📖</button>
+            <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'settings' }"
+              @click="openWideWithTab('settings')" title="설정집">📚</button>
+            <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'search' }"
+              @click="openWideWithTab('search')" title="검색">🔍</button>
+          </template>
         </div>
 
         <!-- 하단 (유저) -->
