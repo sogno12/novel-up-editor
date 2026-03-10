@@ -509,28 +509,9 @@ async function createFile() {
 </script>
 
 <style scoped>
-.chapter-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--border-soft);
-    flex-shrink: 0;
-}
+@import './sidebar.css';
 
-.chapter-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.chapter-actions {
-    display: flex;
-    gap: 2px;
-    align-items: center;
-}
+/* ── ChapterTab 고유 스타일 ── */
 
 .split-active {
     color: var(--accent) !important;
@@ -542,87 +523,14 @@ async function createFile() {
     }
 }
 
-.sidebar-files {
-    font-size: calc(14px * var(--font-size-ratio) / 100);
-    font-family: var(--font-family-prose);
-    flex: 1;
-    overflow-y: auto;
-    padding: 4px 0;
-}
-
-.sidebar-loading,
-.sidebar-empty {
-    padding: 24px 16px;
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 1em;
-    line-height: 1.8;
-}
-
-.folder-header {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 14px;
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    border-bottom: 1px solid var(--border-soft);
-    user-select: none;
-    transition: background var(--transition);
-    white-space: nowrap;
-    overflow: hidden;
-}
-
-.folder-header:hover {
-    background: var(--bg-hover);
-}
-
-.folder-header.active {
-    color: var(--accent-soft);
-}
-
-.folder-icon {
-    font-size: 14px;
-    flex-shrink: 0;
-}
-
-.folder-name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
+/* 폴더 카운트 (ChapterTab 전용) */
 .folder-count {
     font-size: 11px;
     color: var(--text-muted);
     flex-shrink: 0;
 }
 
-.folder-actions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-}
-
-.folder-btn {
-    opacity: 0.7;
-    font-size: 12px;
-    color: var(--text-secondary);
-    transition: opacity var(--transition), color var(--transition);
-}
-
-.folder-btn:hover {
-    opacity: 1;
-    color: var(--accent-soft);
-}
-
-.folder-btn.delete-btn:hover {
-    color: var(--danger);
-}
-
+/* 폴더 chevron (ChapterTab 전용) */
 .folder-chevron {
     font-size: 9px;
     color: var(--text-muted);
@@ -630,179 +538,12 @@ async function createFile() {
     margin-left: 4px;
 }
 
-.folder-content {
-    background: var(--bg-base);
-}
-
-/* 드래그 중 파일 아이템 커서 */
-.file-item[draggable="true"] {
-    cursor: grab;
-}
-
-.file-item[draggable="true"]:active {
-    cursor: grabbing;
-}
-
-.folder-empty {
-    padding: 8px 16px;
-    font-size: 12px;
-    color: var(--text-muted);
-}
-
-.file-item {
-    display: flex;
-    align-items: center;
-    gap: 0.3em;
-    padding: 0.3em 1em;
-    cursor: pointer;
-    transition: background var(--transition);
-    position: relative;
-}
-
-.file-item:hover {
-    background: var(--bg-hover);
-}
-
-.file-item.active {
-    background: var(--accent-glow);
-    border-right: 2px solid var(--accent);
-}
-
+/* 폴더 내 들여쓰기 파일 (ChapterTab 전용) */
 .file-indented {
     padding-left: 1.8em;
 }
 
-.file-name {
-    flex: 1;
-    font-size: 1em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.file-item.active .file-name {
-    font-weight: 500;
-}
-
-.file-delete {
-    opacity: 0;
-    font-size: 11px;
-    color: var(--danger);
-    transition: opacity var(--transition);
-}
-
-.file-delete:hover {
-    opacity: 1 !important;
-}
-
-.file-rename {
-    opacity: 0;
-    font-size: 12px;
-    color: var(--text-muted);
-    transition: opacity var(--transition);
-}
-
-.file-item:hover .file-rename {
-    opacity: 0.6;
-}
-
-.file-rename:hover {
-    opacity: 1 !important;
-    color: var(--accent-soft);
-}
-
-.file-rename-input {
-    flex: 1;
-    background: var(--bg-base);
-    border: 1px solid var(--accent);
-    border-radius: 3px;
-    color: var(--text-primary);
-    font-size: 1em;
-    padding: 1px 5px;
-    outline: none;
-    min-width: 0;
-    font-family: inherit;
-}
-
-/* 수정 모드 행 (이름 input + 폴더 select + 버튼) */
-.rename-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex: 1;
-    min-width: 0;
-    padding: 2px 0;
-}
-
-.folder-select {
-    background: var(--bg-base);
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    color: var(--text-secondary);
-    font-size: 11px;
-    padding: 2px 4px;
-    outline: none;
-    cursor: pointer;
-    max-width: 90px;
-    flex-shrink: 0;
-}
-
-.folder-select:focus {
-    border-color: var(--accent);
-}
-
-.rename-ok {
-    font-size: 12px;
-    color: var(--accent);
-    flex-shrink: 0;
-    padding: 2px 4px;
-}
-
-.rename-cancel {
-    font-size: 11px;
-    color: var(--text-muted);
-    flex-shrink: 0;
-    padding: 2px 4px;
-}
-
-.rename-ok:hover {
-    color: var(--accent-soft);
-}
-
-.rename-cancel:hover {
-    color: var(--danger);
-}
-
-.sync-badge {
-    font-size: 12px;
-    margin-left: 4px;
-    margin-right: 4px;
-    padding: 2px;
-    border-radius: 4px;
-    cursor: pointer;
-    background: var(--bg-base);
-    opacity: 0.8;
-    transition: opacity 0.2s;
-    flex-shrink: 0;
-}
-
-.sync-badge:hover {
-    opacity: 1;
-    background: var(--bg-hover);
-}
-
-.status-local_unsynced {
-    color: #fbc02d;
-}
-
-.status-remote_newer {
-    color: #29b6f6;
-}
-
-.status-conflict {
-    color: #f44336;
-}
-
+/* 이전/다음 편 내비게이션 (ChapterTab 전용) */
 .sidebar-nav {
     display: flex;
     padding: 10px;
@@ -816,16 +557,5 @@ async function createFile() {
     justify-content: center;
     padding: 8px 4px;
     font-size: 12px;
-}
-
-.spin {
-    display: inline-block;
-    animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-    to {
-        transform: rotate(360deg);
-    }
 }
 </style>

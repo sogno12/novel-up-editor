@@ -323,238 +323,22 @@ async function createSettingFile() {
 </script>
 
 <style scoped>
-.chapter-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--border-soft);
-    flex-shrink: 0;
-}
+@import './sidebar.css';
 
-.chapter-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
+/* ── SettingsTab 고유 스타일 ── */
 
-.chapter-actions {
-    display: flex;
-    gap: 2px;
-    align-items: center;
-}
-
-.sidebar-files {
-    font-size: calc(14px * var(--font-size-ratio) / 100);
-    font-family: var(--font-family-prose);
-    flex: 1;
-    overflow-y: auto;
-    padding: 4px 0;
-}
-
-.sidebar-empty {
-    padding: 24px 16px;
-    text-align: center;
-    color: var(--text-muted);
-    font-size: 1em;
-    line-height: 1.8;
-}
-
-.folder-header {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 14px;
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    border-bottom: 1px solid var(--border-soft);
-    transition: background var(--transition);
-    white-space: nowrap;
-    overflow: hidden;
-}
-
-.folder-header:hover {
-    background: var(--bg-hover);
-}
-
-.folder-icon {
-    font-size: 14px;
-    flex-shrink: 0;
-}
-
-.folder-name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.folder-actions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-}
-
-.folder-btn {
-    opacity: 0.7;
-    font-size: 12px;
-    color: var(--text-secondary);
-    transition: opacity var(--transition), color var(--transition);
-}
-
-.folder-btn:hover {
-    opacity: 1;
-    color: var(--accent-light);
-}
-
-.folder-btn.delete-btn:hover {
-    color: var(--danger);
-}
-
-.folder-content {
-    background: var(--bg-base);
-}
-
-.file-item {
-    display: flex;
-    align-items: center;
-    gap: 0.3em;
-    padding: 0.3em 1em;
-    cursor: pointer;
-    transition: background var(--transition);
-}
-
-.file-item:hover {
-    background: var(--bg-hover);
-}
-
-.file-item.active {
-    background: var(--accent-glow);
-    border-right: 2px solid var(--accent);
-}
-
+/* 설정 파일 아이콘 (SettingsTab 전용) */
 .file-icon {
     font-size: 13px;
     flex-shrink: 0;
 }
 
-.file-name {
-    flex: 1;
-    font-size: 1em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+/* 루트 파일 아이템 (SettingsTab 전용, 들여쓰기 없음) */
+.file-item-root {
+    padding-left: 1em;
 }
 
-.file-delete {
-    opacity: 0;
-    font-size: 11px;
-    color: var(--danger);
-    transition: opacity var(--transition);
-}
-
-.file-item:hover .file-delete {
-    opacity: 0.7;
-}
-
-.file-delete:hover {
-    opacity: 1 !important;
-}
-
-.file-rename {
-    opacity: 0;
-    font-size: 12px;
-    color: var(--text-muted);
-    transition: opacity var(--transition);
-}
-
-.file-item:hover .file-rename {
-    opacity: 0.6;
-}
-
-.file-rename:hover {
-    opacity: 1 !important;
-    color: var(--accent-soft);
-}
-
-/* 수정 모드 인라인 행 */
-.rename-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex: 1;
-    min-width: 0;
-    padding: 2px 0;
-}
-
-.file-rename-input {
-    flex: 1;
-    background: var(--bg-base);
-    border: 1px solid var(--accent);
-    border-radius: 3px;
-    color: var(--text-primary);
-    font-size: 1em;
-    padding: 1px 5px;
-    outline: none;
-    min-width: 0;
-    font-family: inherit;
-}
-
-.folder-select {
-    background: var(--bg-base);
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    color: var(--text-secondary);
-    font-size: 11px;
-    padding: 2px 4px;
-    outline: none;
-    cursor: pointer;
-    max-width: 90px;
-    flex-shrink: 0;
-}
-
-.folder-select:focus {
-    border-color: var(--accent);
-}
-
-.rename-ok {
-    font-size: 12px;
-    color: var(--accent);
-    flex-shrink: 0;
-    padding: 2px 4px;
-}
-
-.rename-cancel {
-    font-size: 11px;
-    color: var(--text-muted);
-    flex-shrink: 0;
-    padding: 2px 4px;
-}
-
-.rename-ok:hover {
-    color: var(--accent-soft);
-}
-
-.rename-cancel:hover {
-    color: var(--danger);
-}
-
-.sync-badge {
-    font-size: 12px;
-    padding: 2px;
-    border-radius: 4px;
-    cursor: pointer;
-    flex-shrink: 0;
-}
-
-.status-conflict {
-    color: #f44336;
-}
-
+/* 퀵 메모 패널 (SettingsTab 전용) */
 .quick-memo-panel {
     border-top: 1px solid var(--border-soft);
     padding: 10px 12px;
@@ -586,16 +370,5 @@ async function createSettingFile() {
 
 .quick-memo-input:focus {
     border-color: var(--accent);
-}
-
-.spin {
-    display: inline-block;
-    animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-    to {
-        transform: rotate(360deg);
-    }
 }
 </style>

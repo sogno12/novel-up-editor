@@ -108,56 +108,14 @@ defineExpose({ selectNovel })
 </script>
 
 <style scoped>
+@import './sidebar.css';
+
+/* ── NovelSelector 고유 스타일 ── */
+
 .novel-selector {
     position: relative;
     border-bottom: 1px solid var(--border-soft);
     flex-shrink: 0;
-}
-
-/* 이름 수정 관련 스타일 추가 */
-.rename-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex: 1;
-    min-width: 0;
-    padding: 6px 0;
-}
-
-.file-rename-input {
-    flex: 1;
-    background: var(--bg-base);
-    border: 1px solid var(--accent);
-    border-radius: 3px;
-    color: var(--text-primary);
-    font-size: 13px;
-    padding: 2px 6px;
-    outline: none;
-    min-width: 0;
-    font-family: inherit;
-    font-weight: 600;
-}
-
-.rename-ok {
-    font-size: 12px;
-    color: var(--accent);
-    flex-shrink: 0;
-    padding: 2px 4px;
-}
-
-.rename-cancel {
-    font-size: 11px;
-    color: var(--text-muted);
-    flex-shrink: 0;
-    padding: 2px 4px;
-}
-
-.rename-ok:hover {
-    color: var(--accent-soft);
-}
-
-.rename-cancel:hover {
-    color: var(--danger);
 }
 
 .novel-selector-row {
