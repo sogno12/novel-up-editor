@@ -196,15 +196,11 @@
 
 <script setup>
 import { computed } from 'vue'
-import { useDriveStore } from '../stores/drive'
 import { useSettingsStore } from '../stores/settings'
 
-const drive = useDriveStore()
 const settings = useSettingsStore()
 const emit = defineEmits(['close'])
 const folderName = computed(() => import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp')
-const autosaveEnabled = computed(() => import.meta.env.VITE_AUTOSAVE_ENABLED !== 'false')
-const autosaveMinutes = computed(() => Number(import.meta.env.VITE_AUTOSAVE_INTERVAL) || 3)
 
 // 커스텀 색상 편집 항목 (변수명 → 한국어 라벨)
 const COLOR_LABELS = {

@@ -3,7 +3,7 @@
   <div v-if="pane.isMobile && pane.isSidebarOpen" class="sidebar-backdrop" @click="pane.toggleSidebar()"></div>
 
   <aside class="sidebar" :class="{
-    'is-loading': drive.isLoading || drive.isLoadingFiles,
+    'is-loading': novels.isLoading || novels.isLoadingFiles,
     'is-mobile': pane.isMobile,
     'is-open': pane.isSidebarOpen,
     'is-thin': !pane.isMobile && !pane.isSidebarOpen
@@ -21,14 +21,14 @@
           :title="`모든 변경사항 클라우드에 반영 (${globalUnsyncedCount}건)`">
           <span style="font-size: 14px;">⬆️</span>
         </button>
-        <button class="thin-action-btn btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
-          title="드라이브로부터 받기">
-          <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
+        <button class="thin-action-btn btn-icon" @click="refreshAll"
+          :disabled="novels.isLoading || novels.isLoadingFiles" title="드라이브로부터 받기">
+          <span :class="{ spin: novels.isLoading || novels.isLoadingFiles }">☁️</span>
         </button>
 
         <!-- 중앙 (탭 네비게이션) -->
         <div class="thin-middle">
-          <template v-if="drive.currentNovel">
+          <template v-if="novels.currentNovel">
             <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'chapters' }"
               @click="openWideWithTab('chapters')" title="목차">📖</button>
             <button class="thin-tab-btn" :class="{ active: currentSidebarTab === 'settings' }"
@@ -41,7 +41,7 @@
         <!-- 하단 (유저) -->
         <div class="thin-bottom">
           <!-- 얇은 사이드바 전용 다운로드(Pull) 대기 알림 -->
-          <template v-if="drive.currentNovel && remoteNewerFiles.length > 0">
+          <template v-if="novels.currentNovel && remoteNewerFiles.length > 0">
             <button class="thin-action-btn" title="모든 클라우드 새 내용 다운로드" @click="confirmPullAll"
               style="color: var(--accent); font-size: 11px; flex-direction: column; gap: 2px;">
               <span style="font-size: 14px;">⬇️</span>
@@ -86,9 +86,9 @@
             <span class="sidebar-name">{{ folderName }}</span>
           </div>
           <div v-if="pane.isMobile || pane.isSidebarOpen" style="display:flex;gap:2px;align-items:center;">
-            <button class="btn-icon" @click="refreshAll" :disabled="drive.isLoading || drive.isLoadingFiles"
+            <button class="btn-icon" @click="refreshAll" :disabled="novels.isLoading || novels.isLoadingFiles"
               title="드라이브로부터 받기">
-              <span :class="{ spin: drive.isLoading || drive.isLoadingFiles }">☁️</span>
+              <span :class="{ spin: novels.isLoading || novels.isLoadingFiles }">☁️</span>
             </button>
             <button v-if="globalUnsyncedCount > 0" class="btn-icon push-global-btn" @click="confirmGlobalPush"
               :title="`모든 변경사항 클라우드에 반영 (${globalUnsyncedCount}건)`">
@@ -102,13 +102,13 @@
         </div>
 
         <!-- 에러 배너 -->
-        <div class="error-banner" v-if="drive.error">
-          ⚠ {{ drive.error }}
-          <button class="btn-icon" style="font-size:11px;padding:3px" @click="drive.error = null">✕</button>
+        <div class="error-banner" v-if="novels.error">
+          ⚠ {{ novels.error }}
+          <button class="btn-icon" style="font-size:11px;padding:3px" @click="novels.error = null">✕</button>
         </div>
 
         <!-- 🔄 다운로드(Pull) 배너 (소설별) -->
-        <div class="sync-banner" v-if="drive.currentNovel && remoteNewerFiles.length > 0">
+        <div class="sync-banner" v-if="novels.currentNovel && remoteNewerFiles.length > 0">
           <button class="btn btn-primary sync-all-btn" @click="confirmPullAll" title="모든 구글 드라이브의 새 내용을 다운로드합니다"
             style="background-color: var(--accent-glow); border-color: transparent;">
             ☁️⬇️ {{ remoteNewerFiles.length }}개 다운로드 대기
@@ -119,7 +119,7 @@
         <NovelSelector @new-novel="openNewNovelModal" @delete-novel="confirmDeleteNovel" ref="novelSelectorRef" />
 
         <!-- 🌟 탭 네비게이션 -->
-        <div class="sidebar-tabs" v-if="drive.currentNovel">
+        <div class="sidebar-tabs" v-if="novels.currentNovel">
           <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'chapters' }"
             @click="currentSidebarTab = 'chapters'">📖 목차</button>
           <button class="sidebar-tab" :class="{ active: currentSidebarTab === 'settings' }"
@@ -129,16 +129,16 @@
         </div>
 
         <!-- TAB: 목차 -->
-        <ChapterTab v-if="drive.currentNovel && currentSidebarTab === 'chapters'" :is-deleting-id="isDeletingId"
+        <ChapterTab v-if="novels.currentNovel && currentSidebarTab === 'chapters'" :is-deleting-id="isDeletingId"
           :current-idx="currentIdx" :active-file="activeFile" @delete-file="confirmDelete"
           @sync-action="handleSyncAction" @prev="prevEpisode" @next="nextEpisode" />
 
         <!-- TAB: 설정집 -->
-        <SettingsTab v-else-if="drive.currentNovel && currentSidebarTab === 'settings'" :is-deleting-id="isDeletingId"
+        <SettingsTab v-else-if="novels.currentNovel && currentSidebarTab === 'settings'" :is-deleting-id="isDeletingId"
           :active-file="activeFile" @delete-file="confirmDelete" @sync-action="handleSyncAction" />
 
         <!-- TAB: 검색 -->
-        <template v-else-if="drive.currentNovel && currentSidebarTab === 'search'">
+        <template v-else-if="novels.currentNovel && currentSidebarTab === 'search'">
           <SearchPanel />
         </template>
 
@@ -196,11 +196,11 @@
       <input v-model="newNovelName" class="input" placeholder="소설 제목 (필수 입력)" @keyup.enter="handleCreateNovel" />
 
       <div style="margin-top: 12px; display: flex; gap: 8px;">
-        <button class="btn btn-secondary" @click="selectFilesForNewNovel(false)" :disabled="drive.isLoading"
+        <button class="btn btn-secondary" @click="selectFilesForNewNovel(false)" :disabled="novels.isLoading"
           style="flex: 1; font-size: 13px; padding: 6px;">
           📄 파일 가져오기
         </button>
-        <button class="btn btn-secondary" @click="selectFilesForNewNovel(true)" :disabled="drive.isLoading"
+        <button class="btn btn-secondary" @click="selectFilesForNewNovel(true)" :disabled="novels.isLoading"
           style="flex: 1; font-size: 13px; padding: 6px;">
           📁 폴더 가져오기
         </button>
@@ -226,9 +226,9 @@
       </div>
 
       <div class="modal-footer" style="margin-top: 20px;">
-        <button class="btn btn-ghost" @click="closeNewNovelModal" :disabled="drive.isLoading">취소</button>
-        <button class="btn btn-primary" @click="handleCreateNovel" :disabled="!newNovelName.trim() || drive.isLoading">
-          <span v-if="drive.isLoading">생성 중...</span>
+        <button class="btn btn-ghost" @click="closeNewNovelModal" :disabled="novels.isLoading">취소</button>
+        <button class="btn btn-primary" @click="handleCreateNovel" :disabled="!newNovelName.trim() || novels.isLoading">
+          <span v-if="novels.isLoading">생성 중...</span>
           <span v-else>만들기</span>
         </button>
       </div>
@@ -253,8 +253,8 @@
             @keyup.enter="proceedFolderImport" />
         </div>
         <label class="radio-label">
-          <input type="radio" v-model="importFolderMode" value="current" :disabled="!drive.currentNovel" />
-          <span>현재 소설({{ drive.currentNovel?.name || '없음' }})에 추가하기</span>
+          <input type="radio" v-model="importFolderMode" value="current" :disabled="!novels.currentNovel" />
+          <span>현재 소설({{ novels.currentNovel?.name || '없음' }})에 추가하기</span>
         </label>
 
         <div v-if="importFolderMode !== 'new'"
@@ -272,10 +272,10 @@
       </div>
 
       <div class="modal-footer">
-        <button class="btn btn-ghost" @click="showImportFolderModal = false" :disabled="drive.isLoading">취소</button>
+        <button class="btn btn-ghost" @click="showImportFolderModal = false" :disabled="novels.isLoading">취소</button>
         <button class="btn btn-primary" @click="proceedFolderImport"
-          :disabled="isImportFolderDisabled || drive.isLoading">
-          <span v-if="drive.isLoading">처리 중...</span>
+          :disabled="isImportFolderDisabled || novels.isLoading">
+          <span v-if="novels.isLoading">처리 중...</span>
           <span v-else>폴더 선택</span>
         </button>
       </div>
@@ -330,7 +330,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/uiStore'
-import { useDriveStore, syncStatus } from '../stores/drive'
+import { useNovelsStore, syncStatus } from '../stores/novels'
 import { usePaneStore } from '../stores/pane'
 import { useSyncQueueStore } from '../stores/syncQueue'
 import { openLocalImportDialog } from '../utils/fileImport'
@@ -341,7 +341,7 @@ import SettingsTab from './sidebar/SettingsTab.vue'
 
 const emit = defineEmits(['open-settings', 'open-logs'])
 const auth = useAuthStore()
-const drive = useDriveStore()
+const novels = useNovelsStore()
 const pane = usePaneStore()
 const ui = useUiStore()
 const syncQueue = useSyncQueueStore()
@@ -359,7 +359,7 @@ function openWideWithTab(tab) {
 const globalUnsyncedCount = computed(() => syncQueue.queue.length)
 
 // 로딩 중이면 조작 잠금
-const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
+const isLocked = computed(() => novels.isLoading || novels.isLoadingFiles)
 
 const showNewNovelModal = ref(false)
 const newNovelName = ref('')
@@ -386,7 +386,7 @@ const isImportFolderDisabled = computed(() => {
   if (importFolderMode.value === 'new') {
     return false // 이름 미입력시 폴더명 자동사용하므로 disabled 풀기
   }
-  return !drive.currentNovel
+  return !novels.currentNovel
 })
 
 const novelSelectorRef = ref(null)
@@ -400,7 +400,7 @@ const isSyncing = ref(false)
 const isPullingAll = ref(false)
 
 const remoteNewerFiles = computed(() =>
-  drive.files.filter(f => f.syncStatus === syncStatus.remote_newer || f.syncStatus === syncStatus.conflict)
+  novels.files.filter(f => f.syncStatus === syncStatus.remote_newer || f.syncStatus === syncStatus.conflict)
 )
 
 // 🔒 [수동 모드] 전체 소설 통합 Push 확인 모달
@@ -433,7 +433,7 @@ async function doPullAllRemote() {
   try {
     const filesToPull = [...remoteNewerFiles.value]
     for (const file of filesToPull) {
-      await drive.pullFile(file)
+      await novels.pullFile(file)
       if (pane.leftPane.currentFile?.id === file.id) await pane.leftPane.openFile(file)
       if (pane.rightPane.currentFile?.id === file.id) await pane.rightPane.openFile(file)
     }
@@ -465,21 +465,21 @@ const activeFile = computed(() => {
 })
 
 const currentIdx = computed(() =>
-  drive.files.findIndex(f => f.id === activeFile.value?.id)
+  novels.files.findIndex(f => f.id === activeFile.value?.id)
 )
 
 function displayName(name) { return name.replace(/\.md$/, '') }
 
 async function refreshAll() {
   console.log('[Sidebar] refreshAll()')
-  await drive.listNovelsRemote()
+  await novels.listNovelsRemote()
 }
 
 async function prevEpisode() {
-  if (currentIdx.value > 0) await pane.openInActive(drive.files[currentIdx.value - 1])
+  if (currentIdx.value > 0) await pane.openInActive(novels.files[currentIdx.value - 1])
 }
 async function nextEpisode() {
-  if (currentIdx.value < drive.files.length - 1) await pane.openInActive(drive.files[currentIdx.value + 1])
+  if (currentIdx.value < novels.files.length - 1) await pane.openInActive(novels.files[currentIdx.value + 1])
 }
 
 async function handleCreateNovel() {
@@ -489,24 +489,24 @@ async function handleCreateNovel() {
   }
 
   try {
-    drive.isLoading = true
+    novels.isLoading = true
     const uniqueName = getUniqueNovelName(newNovelName.value.trim())
-    const novel = await drive.createNovel(uniqueName)
+    const novel = await novels.createNovel(uniqueName)
     const targetNovelId = novel.id
 
-    const created = drive.novels.find(n => n.id === targetNovelId)
+    const created = novels.novels.find(n => n.id === targetNovelId)
     if (created) await selectNovel(created)
 
     if (pendingImportFiles.value.length > 0) {
       console.log(`[Import] ${pendingImportFiles.value.length}개의 파일을 소설(${targetNovelId})로 가져옵니다. (루트)`)
-      await drive.enqueueImportedFiles(targetNovelId, pendingImportFiles.value)
+      await novels.enqueueImportedFiles(targetNovelId, pendingImportFiles.value)
     }
 
     closeNewNovelModal()
   } catch (error) {
     console.error('Error creating novel:', error)
   } finally {
-    drive.isLoading = false
+    novels.isLoading = false
   }
 }
 
@@ -530,14 +530,14 @@ async function handleImportClick(isDirectory) {
 
   if (isDirectory) {
     showImportFolderModal.value = true
-    importFolderMode.value = drive.currentNovel ? 'current' : 'new'
+    importFolderMode.value = novels.currentNovel ? 'current' : 'new'
     importFolderNewNovelName.value = ''
     importFolderStructure.value = 'folder'
     return
   }
 
   // 파일 단위로 가져오기 (단일/복수 파일 선택) -> 현재 소설이 있어야만 가능
-  if (!drive.currentNovel) {
+  if (!novels.currentNovel) {
     ui.showAlert('파일을 추가할 소설을 먼저 선택하거나 만들어주세요.', '알림')
     return
   }
@@ -547,7 +547,7 @@ async function handleImportClick(isDirectory) {
     const importedFiles = importResult?.files || []
     if (importedFiles.length > 0) {
       console.log(`[Import] ${importedFiles.length}개의 파일을 가져옵니다.`)
-      await drive.enqueueImportedFiles(drive.currentNovel.id, importedFiles)
+      await novels.enqueueImportedFiles(novels.currentNovel.id, importedFiles)
     }
   } catch (err) {
     console.error('[Import] 대량 가져오기 중 에러:', err)
@@ -558,7 +558,7 @@ async function handleImportClick(isDirectory) {
 function getUniqueNovelName(baseName) {
   let uniqueName = baseName
   let counter = 1
-  while (drive.novels.some(n => n.name === uniqueName)) {
+  while (novels.novels.some(n => n.name === uniqueName)) {
     uniqueName = `${baseName} (${counter})`
     counter++
   }
@@ -579,7 +579,7 @@ async function proceedFolderImport() {
 
     if (importedFiles.length === 0) return
 
-    drive.isLoading = true
+    novels.isLoading = true
 
     let targetNovelId = null
     let targetChapterId = null
@@ -588,16 +588,16 @@ async function proceedFolderImport() {
     if (importFolderMode.value === 'new') {
       const finalNovelName = importFolderNewNovelName.value.trim() || folderName
       const uniqueName = getUniqueNovelName(finalNovelName)
-      const novel = await drive.createNovel(uniqueName)
+      const novel = await novels.createNovel(uniqueName)
       targetNovelId = novel.id
       // 새 소설 선택하기
-      const created = drive.novels.find(n => n.id === targetNovelId)
+      const created = novels.novels.find(n => n.id === targetNovelId)
       if (created) await selectNovel(created)
     } else {
-      targetNovelId = drive.currentNovel.id
+      targetNovelId = novels.currentNovel.id
       // 현재 소설에 하위 폴더로 가져오기를 선택한 경우
       if (importFolderStructure.value === 'folder') {
-        const folderMeta = await drive.createFile(folderName, { isFolder: true })
+        const folderMeta = await novels.createFile(folderName, { isFolder: true })
         targetChapterId = folderMeta.id
       }
     }
@@ -605,13 +605,13 @@ async function proceedFolderImport() {
     // 4. 로컬에 가져온 파일들 추가
     if (targetNovelId) {
       console.log(`[Import] ${importedFiles.length}개의 파일을 소설(${targetNovelId})로 가져옵니다.`)
-      await drive.enqueueImportedFiles(targetNovelId, importedFiles, targetChapterId)
+      await novels.enqueueImportedFiles(targetNovelId, importedFiles, targetChapterId)
     }
 
   } catch (err) {
     console.error('[Import] 폴더 가져오기 진행 중 에러:', err)
   } finally {
-    drive.isLoading = false
+    novels.isLoading = false
   }
 }
 
@@ -648,10 +648,10 @@ async function confirmDelete(file) {
   try {
     if (isFolder) {
       // 해당 폴더 내의 하위 파일들도 일괄 삭제
-      const subFiles = drive.files.filter(f => f.chapterId === file.id)
+      const subFiles = novels.files.filter(f => f.chapterId === file.id)
       for (const sf of subFiles) {
         try {
-          await drive.deleteFile(sf.id)
+          await novels.deleteFile(sf.id)
         } catch (e) {
           console.error('하위 파일 삭제 실패', e)
         }
@@ -667,7 +667,7 @@ async function confirmDelete(file) {
     }
 
     // 타겟(폴더/파일) 객체 삭제
-    await drive.deleteFile(file.id)
+    await novels.deleteFile(file.id)
 
     if (pane.leftPane.currentFile?.id === file.id) {
       pane.leftPane.currentFile = null
@@ -705,14 +705,14 @@ async function confirmDeleteNovel(novel) {
   if (isDeletingId.value) return
   isDeletingId.value = novel.id
   try {
-    await drive.deleteNovel(novel.id)
+    await novels.deleteNovel(novel.id)
     if (pane.leftPane.currentFile || pane.rightPane.currentFile) {
       pane.leftPane.currentFile = null
       pane.leftPane.content = ''
       pane.rightPane.currentFile = null
       pane.rightPane.content = ''
     }
-    if (drive.novels.length > 0) await selectNovel(drive.novels[0])
+    if (novels.novels.length > 0) await selectNovel(novels.novels[0])
   } catch (error) {
     console.error('소설 삭제 오류:', error)
     ui.showAlert(error.message || '소설 삭제 중 오류가 발생했습니다.', '오류')
@@ -772,23 +772,23 @@ async function doSyncAction(mode) {
   try {
     if (mode === 'normal') {
       if (syncTarget.value.syncStatus === syncStatus.local_unsynced || syncTarget.value.syncStatus === syncStatus.pending_move || syncTarget.value.syncStatus === syncStatus.pending_delete) {
-        await drive.pushFile(syncTarget.value)
+        await novels.pushFile(syncTarget.value)
       } else if (syncTarget.value.syncStatus === syncStatus.remote_newer || syncTarget.value.syncStatus === syncStatus.conflict) {
-        await drive.pullFile(syncTarget.value)
+        await novels.pullFile(syncTarget.value)
         // 만약 열려있는 파일이라면 에디터 내용 리로드
         if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
         if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
       }
     } else if (mode === 'push-force') {
-      await drive.pushFile(syncTarget.value)
+      await novels.pushFile(syncTarget.value)
     } else if (mode === 'pull-force') {
-      await drive.pullFile(syncTarget.value)
+      await novels.pullFile(syncTarget.value)
       if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
       if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
     } else if (mode === 'duplicate') {
       // 사본 생성 로직
       const newFileName = displayName(syncTarget.value.name) + '_내수정본.md'
-      const newFile = await drive.createFile(newFileName)
+      const newFile = await novels.createFile(newFileName)
 
       // 현재 파일의 수정본 내용을 새 파일에 즉시 복사
       const localStore = (await import('../stores/local')).useLocalStore()
@@ -798,11 +798,11 @@ async function doSyncAction(mode) {
       await localStore.saveFileLocal(newFile)
 
       // 사본 업로드 시에는 로그 푸시 생략 (단순 복사이므로 로그 변화 없음)
-      await drive.pushFile(newFile, true)
+      await novels.pushFile(newFile, true)
       console.log('[Sync] duplicate 사본 저장 완료') // Added line
 
       // 원본은 클라우드 것으로 풀하기
-      await drive.pullFile(syncTarget.value)
+      await novels.pullFile(syncTarget.value)
       if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
       if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
 
@@ -811,10 +811,10 @@ async function doSyncAction(mode) {
       const targetFolderId = syncTarget.value.chapterId   // 내가 원하는 새 위치
 
       // 1) Pull → Drive 원본 내용 받기 (chapterId가 클라우드 원위치로 덮어써짐)
-      await drive.pullFile(syncTarget.value)
+      await novels.pullFile(syncTarget.value)
 
       // 2) 내가 원했던 위치로 다시 Move
-      await drive.moveFile(syncTarget.value.id, targetFolderId)
+      await novels.moveFile(syncTarget.value.id, targetFolderId)
 
       // 에디터 새로고침
       if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
@@ -823,7 +823,7 @@ async function doSyncAction(mode) {
     } else if (mode === 'pull-revert-move') {
       // remote_newer_moved: 클라우드 내용 받기 + 이동 취소 (원래 위치로 복원)
       // pullFile이 클라우드의 원래 parents를 가져와 chapterId를 설정하므로 그냥 pull만 호출하면 됨
-      await drive.pullFile(syncTarget.value)
+      await novels.pullFile(syncTarget.value)
       if (pane.leftPane.currentFile?.id === fileId) await pane.leftPane.openFile(syncTarget.value)
       if (pane.rightPane.currentFile?.id === fileId) await pane.rightPane.openFile(syncTarget.value)
     }
@@ -841,12 +841,12 @@ async function doSyncAction(mode) {
 }
 
 async function selectNovel(novel) {
-  await drive.selectNovel(novel)
-  if (pane.leftPane.currentFile && !drive.files.find(f => f.id === pane.leftPane.currentFile.id)) {
+  await novels.selectNovel(novel)
+  if (pane.leftPane.currentFile && !novels.files.find(f => f.id === pane.leftPane.currentFile.id)) {
     pane.leftPane.currentFile = null
     pane.leftPane.content = ''
   }
-  if (pane.rightPane.currentFile && !drive.files.find(f => f.id === pane.rightPane.currentFile.id)) {
+  if (pane.rightPane.currentFile && !novels.files.find(f => f.id === pane.rightPane.currentFile.id)) {
     pane.rightPane.currentFile = null
     pane.rightPane.content = ''
   }

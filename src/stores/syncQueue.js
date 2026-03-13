@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { useDriveStore, syncStatus } from './drive'
+import { useNovelsStore, syncStatus } from './novels'
 import { useLocalStore } from './local'
 
 // 구글 드라이브 업로드용 큐 (Concurrency Control & ID Swapping)
@@ -11,7 +11,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     const queue = ref([]) // 로컬 DB의 local_unsynced 파일들의 ID 목록
     const concurrencyLimit = 3
     let activeUploads = 0
-    const driveStore = useDriveStore()
+    const novelsStore = useNovelsStore()
 
     // 로컬 DB에서 대기 중인 파일들을 스캔하여 큐에 올림 (주로 앱 시작 시 호출)
     async function hydrateQueue() {
@@ -74,7 +74,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
             activeUploads++
 
             // 개별 파일 업로드를 백그라운드(Fire and Forget)로 던짐
-            handleUpload(fileId, driveStore).then((shouldContinue) => {
+            handleUpload(fileId, novelsStore).then((shouldContinue) => {
                 activeUploads--
 
                 // 🚨 치명적인 에러(401 만료 등) 발생 시 뒤이어 오는 큐 실행을 즉각 정지합니다.
@@ -101,7 +101,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     }
 
     // 개별 파일 처리 로직 (Decryption & ID Swapping)
-    async function handleUpload(fileId, driveStore) {
+    async function handleUpload(fileId, novelsStore) {
         console.log(`[SyncQueue] Handling upload for ${fileId}`)
         try {
             const localStore = useLocalStore()
@@ -118,7 +118,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
 
             if (isNovel) {
                 console.log(`[SyncQueue] Processing Novel: ${file.name} (status=${file.syncStatus})`)
-                await driveStore.pushNovel(file)
+                await novelsStore.pushNovel(file)
                 return true
             }
 
@@ -130,7 +130,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
             // 파일 상태에 따른 라우팅
             if (file.syncStatus === syncStatus.pending_delete) {
                 // 클라우드 파일 지연 삭제 실행
-                await driveStore.deleteFileDirect(file.id)
+                await novelsStore.deleteFileDirect(file.id)
                 console.log(`[SyncQueue] pending_delete 완료: ${file.name}`)
             } else if (file.syncStatus === syncStatus.pending_move) {
                 // 대상 폴더가 아직 로컬(업로드 안됨)이면 폴더를 먼저 처리하고 현재 파일은 뒤로
@@ -143,7 +143,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
                     return true
                 }
                 // 클라우드 파일 지연 이동 실행 (pushFile 내 pending_move 분기가 처리)
-                await driveStore.pushFile(file, true)
+                await novelsStore.pushFile(file, true)
                 console.log(`[SyncQueue] pending_move 완료: ${file.name}`)
             } else if (file.syncStatus === 'remote_newer_moved' || file.syncStatus === 'conflict') {
                 // 🛡️ [핵심 방어선] 충돌 관련 상태는 큐에서 자동 처리하면 안 됨. 스킵!
@@ -151,7 +151,7 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
                 return true // 다음 큐 진행을 위해 true 리턴
             } else {
                 // 일반 업로드 (local_unsynced)
-                await driveStore.pushFile(file, true) // skipLogUpload = true 로 최적화
+                await novelsStore.pushFile(file, true) // skipLogUpload = true 로 최적화
             }
 
             return true // 정상 처리 완료

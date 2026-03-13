@@ -35,11 +35,11 @@
 import { ref } from 'vue'
 import { useLocalStore } from '../stores/local'
 import { usePaneStore } from '../stores/pane'
-import { useDriveStore } from '../stores/drive'
+import { useNovelsStore } from '../stores/novels'
 
 const localStore = useLocalStore()
 const paneStore = usePaneStore()
-const driveStore = useDriveStore()
+const novelsStore = useNovelsStore()
 
 const searchQuery = ref('')
 const searchResults = ref([])
@@ -77,16 +77,16 @@ async function performSearch() {
         // 일단 getAllFilesLocal()을 통해 메모리로 가져온 후 텍스트 필터링 수행.
         const allFiles = await localStore.getAllFilesLocal()
 
-        const currentNovelId = driveStore.currentNovel?.id
+        const currentNovelId = novelsStore.currentNovel?.id
         if (!currentNovelId) return
 
         const results = []
 
         for (const file of allFiles) {
             // 현재 선택된 소설의 하위 파일인지 확인 (parents 배열에 novelId 혹은 1-depth 폴더의 id가 있는지 확인해야 함)
-            // 가장 쉬운 방법: driveStore.files에 이 id가 등록되어 있는지 체크.
-            const driveFileNode = driveStore.files.find(f => f.id === file.id)
-            if (!driveFileNode) continue // 다른 소설의 파일이거나 구형 데이터
+            // 가장 쉬운 방법: novelsStore.files에 이 id가 등록되어 있는지 체크.
+            const novelsFileNode = novelsStore.files.find(f => f.id === file.id)
+            if (!novelsFileNode) continue // 다른 소설의 파일이거나 구형 데이터
 
             const content = file.content || ''
             const contentLower = content.toLowerCase()
@@ -112,7 +112,7 @@ async function performSearch() {
                 results.push({
                     id: file.id,
                     name: file.name,
-                    isSetting: driveFileNode.isSetting, // 드라이브 노드의 메타데이터 활용
+                    isSetting: novelsFileNode.isSetting, // 드라이브 노드의 메타데이터 활용
                     snippet
                 })
             }
@@ -127,10 +127,10 @@ async function performSearch() {
 }
 
 async function openFile(resultItem) {
-    // 실제 열 객체는 driveStore.files에 있는 놈을 넘겨야 함
-    const targetDriveFile = driveStore.files.find(f => f.id === resultItem.id)
-    if (targetDriveFile) {
-        await paneStore.openInActive(targetDriveFile)
+    // 실제 열 객체는 novelsStore.files에 있는 놈을 넘겨야 함
+    const targetFile = novelsStore.files.find(f => f.id === resultItem.id)
+    if (targetFile) {
+        await paneStore.openInActive(targetFile)
         if (paneStore.isMobile) {
             paneStore.isSidebarOpen = false
         }

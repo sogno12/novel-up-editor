@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, shallowRef } from 'vue'
 import { useLocalStore } from './local'
-import { useDriveStore } from './drive'
+import { useNovelsStore } from './novels'
 import { useLogStore } from './logStore'
 import { useSyncQueueStore } from './syncQueue'
 import { usePaneStore } from './pane'
@@ -253,12 +253,12 @@ export const useAuthStore = defineStore('auth', () => {
         }
 
         const localStore = useLocalStore()
-        const driveStore = useDriveStore()
+        const novelsStore = useNovelsStore()
         const logStore = useLogStore()
         const paneStore = usePaneStore()
 
         localStore.unmountUserDatabase() // 마스터 키 (PIN) 증발
-        driveStore.resetStore() // UI 목록 누수 방지
+        novelsStore.resetStore() // UI 목록 누수 방지
         logStore.resetLogs() // 이전 사용자 로그 누수 방지
         paneStore.resetPanes() // 🔄 이전 사용자 에디터 완전 초기화
 
@@ -306,8 +306,8 @@ export const useAuthStore = defineStore('auth', () => {
         const localStore = useLocalStore()
         await localStore.wipeAllData()
 
-        const driveStore = useDriveStore()
-        driveStore.resetStore()
+        const novelsStore = useNovelsStore()
+        novelsStore.resetStore()
 
         const logStore = useLogStore()
         logStore.resetLogs()
@@ -323,7 +323,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     return {
-        accessToken, userProfile, isLoggedIn, isLoading, isExpired, viewState,
+        accessToken, userProfile, isLoggedIn, isLoading, isExpired, viewState, isDevMode,
         login, logout, switchProfile, expireSession, initAuth, enterDevMode, fetchProfile: _fetchProfile
     }
 })

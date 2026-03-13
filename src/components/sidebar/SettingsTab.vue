@@ -176,7 +176,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useAuthStore } from '../../stores/auth'
-import { useDriveStore } from '../../stores/drive'
+import { useNovelsStore } from '../../stores/novels'
 import { usePaneStore } from '../../stores/pane'
 import { useUiStore } from '../../stores/uiStore'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
@@ -189,14 +189,14 @@ const props = defineProps({
 })
 
 const auth = useAuthStore()
-const drive = useDriveStore()
+const novels = useNovelsStore()
 const pane = usePaneStore()
 const ui = useUiStore()
 
 // 드래그 앤 드롭
-const { dragOverFolderId, isDragging, onFileDragStart, onDragEnd, onFolderDragOver, onFolderDragLeave, onDropToFolder } = useDragAndDrop(drive)
+const { dragOverFolderId, isDragging, onFileDragStart, onDragEnd, onFolderDragOver, onFolderDragLeave, onDropToFolder } = useDragAndDrop(novels)
 
-const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
+const isLocked = computed(() => novels.isLoading || novels.isLoadingFiles)
 
 const openFolders = ref({})
 const quickMemoDraft = ref('')
@@ -209,15 +209,15 @@ const newSettingName = ref('')
 const isCreating = ref(false)
 
 const visibleSettingFolders = computed(() =>
-    drive.files.filter(f => f.isFolder && f.isSetting && f.name !== '_Settings')
+    novels.files.filter(f => f.isFolder && f.isSetting && f.name !== '_Settings')
 )
 
 function getSettingFilesByFolder(folderId) {
-    return drive.files.filter(f => !f.isFolder && f.isSetting && f.chapterId === folderId)
+    return novels.files.filter(f => !f.isFolder && f.isSetting && f.chapterId === folderId)
 }
 
 const uncategorizedSettingsFiles = computed(() =>
-    drive.files.filter(f => !f.isFolder && f.isSetting && !f.chapterId)
+    novels.files.filter(f => !f.isFolder && f.isSetting && !f.chapterId)
 )
 
 function toggleFolder(folderId) {
@@ -252,7 +252,7 @@ async function commitRename(file) {
     const oldFolderId = file.chapterId || null
 
     if (newName && newName !== displayName(file.name)) {
-        await drive.renameFile(file.id, newName)
+        await novels.renameFile(file.id, newName)
         const updatedName = newName.endsWith('.md') ? newName : newName + '.md'
         if (pane.leftPane.currentFile?.id === file.id) {
             pane.leftPane.currentFile = { ...pane.leftPane.currentFile, name: updatedName }
@@ -263,7 +263,7 @@ async function commitRename(file) {
     }
 
     if (newFolderId !== oldFolderId) {
-        await drive.moveFile(file.id, newFolderId)
+        await novels.moveFile(file.id, newFolderId)
     }
 
     isCommitting = false
@@ -286,7 +286,7 @@ async function saveQuickMemo() {
         const now = new Date()
         const timestamp = now.toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19)
         const memoFileName = `.memo_${timestamp}.json`
-        const file = await drive.createFile(memoFileName, { isSetting: true })
+        const file = await novels.createFile(memoFileName, { isSetting: true })
         const localStore = (await import('../../stores/local')).useLocalStore()
         file.content = content
         await localStore.saveFileLocal(file)
@@ -305,7 +305,7 @@ async function createSettingFile() {
     isCreating.value = true
     try {
         const isFolder = newSettingType.value === 'folder'
-        const file = await drive.createFile(newSettingName.value.trim(), {
+        const file = await novels.createFile(newSettingName.value.trim(), {
             isSetting: true,
             isFolder: isFolder,
             chapterId: isFolder ? null : selectedSettingFolderId.value
@@ -313,7 +313,7 @@ async function createSettingFile() {
         newSettingName.value = ''
         showNewSettingModal.value = false
         if (!isFolder) {
-            const created = drive.files.find(f => f.id === file.id)
+            const created = novels.files.find(f => f.id === file.id)
             if (created) await pane.openInActive(created)
         }
     } finally {

@@ -41,7 +41,7 @@
 <script setup>
 import { ref, watch, onMounted } from 'vue'
 import { useAuthStore } from './stores/auth'
-import { useDriveStore } from './stores/drive'
+import { useNovelsStore } from './stores/novels'
 import { useSettingsStore } from './stores/settings'
 import { usePaneStore } from './stores/pane'
 import { useLogStore } from './stores/logStore'
@@ -63,7 +63,7 @@ import GlobalDialog from './components/GlobalDialog.vue'
 import { useAutoLock } from './composables/useAutoLock'
 
 const auth = useAuthStore()
-const drive = useDriveStore()
+const novels = useNovelsStore()
 const settings = useSettingsStore()
 const pane = usePaneStore()
 const logStore = useLogStore()
@@ -88,18 +88,18 @@ watch(() => auth.viewState, async (newState) => {
   if (newState === 'editor') {
     try {
       // 로컬 데이터를 불러옵니다. (mountUserDatabase가 끝난 상태)
-      await drive.listNovelsLocal()
+      await novels.listNovelsLocal()
       // 로컬에 데이터가 없고 구글 연동이 안된 상태 안내 (오프라인 모드)
-      if (drive.novels.length === 0 && !auth.accessToken) {
+      if (novels.novels.length === 0 && !auth.accessToken) {
         useUiStore().showAlert('구글 드라이브와 연동되지 않은 오프라인 모드입니다.\n\n기존 작업물을 불러오려면 왼쪽 상단의 [☁️ 드라이브로부터 받기] 버튼을 눌러 연동해주세요.', '오프라인 전용 모드')
       }
 
       // 온라인 구글 연결 상태라면 백그라운드 구글 드라이브 데이터 동기화
       if (auth.accessToken) {
         logStore.initLogs().then(() => {
-          logStore.syncWithDrive()
+          logStore.syncWithNovels()
         })
-        await drive.listNovelsRemote()
+        await novels.listNovelsRemote()
       }
     } catch (e) {
       console.error("Editor init failed", e)
@@ -113,9 +113,9 @@ watch(() => auth.isExpired, (isNowExpired, wasExpired) => {
   if (wasExpired === true && isNowExpired === false) {
     if (auth.viewState === 'editor' && auth.isLoggedIn) {
       console.log('[App] Token refreshed. 큐 대기 목록 갱신 (자동 실행 없음).')
-      drive.listNovelsRemote()
+      novels.listNovelsRemote()
       syncQueue.hydrateQueue() // 큐 목록만 갱신 (processQueue는 수동)
-      logStore.syncWithDrive()
+      logStore.syncWithNovels()
     }
   }
 })

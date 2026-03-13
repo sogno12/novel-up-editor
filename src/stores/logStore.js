@@ -5,7 +5,7 @@ export const useLogStore = defineStore('log', {
     state: () => ({
         logs: [],
         isInitialized: false,
-        driveLogFileId: null,
+        novelsLogFileId: null,
         syncInProgress: false
     }),
 
@@ -14,7 +14,7 @@ export const useLogStore = defineStore('log', {
         resetLogs() {
             this.logs = []
             this.isInitialized = false
-            this.driveLogFileId = null
+            this.novelsLogFileId = null
         },
 
         // 앱 초기화 시 로컬 저장소에서 로그를 불러옵니다.
@@ -66,49 +66,49 @@ export const useLogStore = defineStore('log', {
             }
         },
 
-        async uploadToDrive() {
+        async uploadToNovels() {
             try {
-                const { useDriveStore } = await import('./drive')
-                const drive = useDriveStore()
-                if (!this.driveLogFileId) {
-                    this.driveLogFileId = await drive.getOrCreateLogFile()
+                const { useNovelsStore } = await import('./novels')
+                const novels = useNovelsStore()
+                if (!this.novelsLogFileId) {
+                    this.novelsLogFileId = await novels.getOrCreateLogFile()
                 }
-                await drive.updateLogFile(this.driveLogFileId, this.logs)
-                console.log('📝 Logs successfully synced to Google Drive')
+                await novels.updateLogFile(this.novelsLogFileId, this.logs)
+                console.log('📝 Logs successfully synced to Google Novels')
             } catch (error) {
-                console.error('Failed to sync logs to Drive:', error)
+                console.error('Failed to sync logs to Novels:', error)
             }
         },
 
         // 앱 켤 때 구글 드라이브에서 내려받기 및 병합
-        async syncWithDrive() {
+        async syncWithNovels() {
             if (this.syncInProgress) return
             this.syncInProgress = true
             try {
-                const { useDriveStore } = await import('./drive')
-                const drive = useDriveStore()
-                if (!this.driveLogFileId) {
-                    this.driveLogFileId = await drive.getOrCreateLogFile()
+                const { useNovelsStore } = await import('./novels')
+                const novels = useNovelsStore()
+                if (!this.novelsLogFileId) {
+                    this.novelsLogFileId = await novels.getOrCreateLogFile()
                 }
-                const driveLogs = await drive.readLogFile(this.driveLogFileId)
-                await this.syncFromDrive(driveLogs)
-                console.log('📝 Logs successfully synced from Google Drive')
+                const novelsLogs = await novels.readLogFile(this.novelsLogFileId)
+                await this.syncFromNovels(novelsLogs)
+                console.log('📝 Logs successfully synced from Google Novels')
             } catch (error) {
-                console.error('Drive log download failed:', error)
+                console.error('Novels log download failed:', error)
             } finally {
                 this.syncInProgress = false
             }
         },
 
         // 5단계 구현을 위한: 구글 드라이브에서 내려받은 로그와 병합합니다.
-        async syncFromDrive(driveLogs) {
-            if (!Array.isArray(driveLogs)) return
+        async syncFromNovels(novelsLogs) {
+            if (!Array.isArray(novelsLogs)) return
 
             // 간단한 ID 기반 병합: 로컬에 없는 로그만 추가하거나 병합하는 로직 구성 (차후 고도화 가능)
             const existingIds = new Set(this.logs.map(l => l.logId))
             let hasNewData = false
 
-            for (const dLog of driveLogs) {
+            for (const dLog of novelsLogs) {
                 if (!existingIds.has(dLog.logId)) {
                     this.logs.push(dLog)
                     hasNewData = true

@@ -258,7 +258,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { marked } from 'marked'
 import { useAuthStore } from '../stores/auth'
-import { useDriveStore, syncStatus } from '../stores/drive'
+import { useNovelsStore, syncStatus } from '../stores/novels'
 import { useLogStore } from '../stores/logStore'
 import { useUiStore } from '../stores/uiStore'
 import { usePaneStore } from '../stores/pane'
@@ -274,11 +274,11 @@ const props = defineProps({
 const emit = defineEmits(['activate', 'close'])
 
 const auth = useAuthStore()
-const drive = useDriveStore()
+const novels = useNovelsStore()
 const logStore = useLogStore()
 const ui = useUiStore()
 const storePane = usePaneStore()
-const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles || props.pane.isLoadingFile)
+const isLocked = computed(() => novels.isLoading || novels.isLoadingFiles || props.pane.isLoadingFile)
 
 // ─── 드롭다운 메뉴 밖 클릭 감지 ───
 const showTextMenu = ref(false)
@@ -298,18 +298,18 @@ const showScrollBottom = ref(false)
 
 // 드라이브 파일들을 ChapterTab에서 보여주는 순서(가시적 폴더 내 파일들 -> 루트 파일들)대로 정렬된 1차원 배열로 펼침
 const orderedFiles = computed(() => {
-  if (!drive.files) return []
+  if (!novels.files) return []
   const result = []
 
   // 1. 폴더(설정 제외) 순회하며 내부 파일들 추가
-  const folders = drive.files.filter(f => f.isFolder && f.name !== '_Settings' && !f.isSetting)
+  const folders = novels.files.filter(f => f.isFolder && f.name !== '_Settings' && !f.isSetting)
   for (const folder of folders) {
-    const filesInFolder = drive.files.filter(f => !f.isFolder && f.chapterId === folder.id && !f.isSetting)
+    const filesInFolder = novels.files.filter(f => !f.isFolder && f.chapterId === folder.id && !f.isSetting)
     result.push(...filesInFolder)
   }
 
   // 2. 루트 파일들 (어느 폴더에도 속하지 않은 파일) 추가
-  const rootFiles = drive.files.filter(f => !f.isFolder && !f.chapterId && !f.isSetting)
+  const rootFiles = novels.files.filter(f => !f.isFolder && !f.chapterId && !f.isSetting)
   result.push(...rootFiles)
 
   return result
@@ -327,7 +327,7 @@ const nextFile = computed(() => {
 
 const nextFileFolderName = computed(() => {
   if (!nextFile.value || !nextFile.value.chapterId) return ''
-  const folder = drive.files.find(f => f.isFolder && f.id === nextFile.value.chapterId)
+  const folder = novels.files.find(f => f.isFolder && f.id === nextFile.value.chapterId)
   return folder ? folder.name : ''
 })
 
@@ -476,7 +476,7 @@ async function commitTitle() {
   editingTitle.value = false
   const newName = titleDraft.value.trim()
   if (!newName || newName === displayName(props.pane.currentFile.name)) return
-  await drive.renameFile(props.pane.currentFile.id, newName)
+  await novels.renameFile(props.pane.currentFile.id, newName)
   props.pane.currentFile = { ...props.pane.currentFile, name: newName.endsWith('.md') ? newName : newName + '.md' }
 }
 function cancelTitle() { editingTitle.value = false }
@@ -514,11 +514,11 @@ async function triggerSyncAction() {
   if (isLocked.value || !props.pane.currentFile) return
   if (props.pane.currentFile.syncStatus === syncStatus.local_unsynced) {
     if (confirm('현재 로컬로 작성된 내용을 구글 드라이브에 안전하게 반영할까요?')) {
-      await drive.pushFile(props.pane.currentFile)
+      await novels.pushFile(props.pane.currentFile)
     }
   } else if (props.pane.currentFile.syncStatus === syncStatus.remote_newer) {
     if (confirm('구글 드라이브에 더 최신 버전이 있습니다. 내려받아 덮어쓰시겠습니까?\n(아직 저장하지 않은 현재 에디터 내용이 지워집니다)')) {
-      await drive.pullFile(props.pane.currentFile)
+      await novels.pullFile(props.pane.currentFile)
       await props.pane.openFile(props.pane.currentFile)
     }
   } else if (props.pane.currentFile.syncStatus === syncStatus.conflict) {
@@ -608,8 +608,8 @@ function generateAndSaveLog(fileInfo, saveType = 'manual') {
 
   const logEntry = {
     logId: savedAt + '-' + Math.random().toString(36).substr(2, 5),
-    novelId: drive.currentNovel?.id || 'unknown',
-    novelName: drive.currentNovel?.name || '알 수 없는 소설',
+    novelId: novels.currentNovel?.id || 'unknown',
+    novelName: novels.currentNovel?.name || '알 수 없는 소설',
     fileId: fileInfo.id,
     fileName: fileInfo.name,
     writingType: currentSession.value.writingType,

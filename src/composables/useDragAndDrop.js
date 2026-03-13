@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export function useDragAndDrop(driveStore) {
+export function useDragAndDrop(novelsStore) {
     const dragOverFolderId = ref(null) // 현재 hover 중인 폴더 ID ('__root__' 포함)
     const isDragging = ref(false)      // 드래그 중 여부 (루트 드롭존 표시용)
     let dragFileId = null              // 드래그 중인 파일 ID
@@ -69,8 +69,8 @@ export function useDragAndDrop(driveStore) {
             return
         }
 
-        // 자기 자신 폴더로 이동 시 무시 (driveStore.files 참조 가능하다고 가정)
-        const file = driveStore.files.find(f => f.id === fileId)
+        // 자기 자신 폴더로 이동 시 무시 (novelsStore.files 참조 가능하다고 가정)
+        const file = novelsStore.files.find(f => f.id === fileId)
         if (!file) {
             console.log('[DnD] ❌ 드롭 무시: 파일 찾을 수 없음')
             return
@@ -87,7 +87,7 @@ export function useDragAndDrop(driveStore) {
         const ui = useUiStore()
         ui.showLoading('파일 이동 중...')
         try {
-            await driveStore.moveFile(fileId, targetFolderId)
+            await novelsStore.moveFile(fileId, targetFolderId)
         } finally {
             ui.hideDialog()
         }

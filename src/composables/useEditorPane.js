@@ -6,7 +6,7 @@
  */
 import { reactive, watch } from 'vue'
 import { useLocalStore } from '../stores/local'
-import { useDriveStore, syncStatus } from '../stores/drive'
+import { useNovelsStore, syncStatus } from '../stores/novels'
 import { useSettingsStore } from '../stores/settings'
 
 export function useEditorPane(defaults = {}) {
@@ -46,10 +46,10 @@ export function useEditorPane(defaults = {}) {
 
             // 아직 본문을 한 번도 다운받지 않은 껍데기 메타데이터인 경우 (최초 동기화 직후)
             if (localData && localData.localModified === 0 && localData.syncStatus === 'remote_newer') {
-                const driveStore = useDriveStore()
+                const novelsStore = useNovelsStore()
                 try {
                     // 로컬 DB에 저장된 메타데이터를 기반으로 파일 다운로드
-                    await driveStore.pullFile(localData)
+                    await novelsStore.pullFile(localData)
                     // 로컬 DB에 저장된 메타데이터를 기반으로 파일 로컬 저장
                     await localStore.saveFileLocal(localData)
                 } catch (e) {
@@ -121,11 +121,11 @@ export function useEditorPane(defaults = {}) {
             }
 
             // 사이드바 목록(드라이브 스토어) 즉각 반영을 위해 파일 상태 갱신
-            const driveStore = useDriveStore()
-            const idx = driveStore.files.findIndex(f => f.id === updatedFile.id)
+            const novelsStore = useNovelsStore()
+            const idx = novelsStore.files.findIndex(f => f.id === updatedFile.id)
             if (idx !== -1) {
-                driveStore.files[idx].syncStatus = newStatus
-                driveStore.files[idx].localModified = updatedFile.localModified
+                novelsStore.files[idx].syncStatus = newStatus
+                novelsStore.files[idx].localModified = updatedFile.localModified
             }
 
             // 🔒 [수동 모드] 큐에 등록 (conflict 상태는 수동 해결 대상이므로 제외)
@@ -145,8 +145,8 @@ export function useEditorPane(defaults = {}) {
             state.lastSaved = new Date()
 
             // [진단] 로컬 파일 트리 확인
-            const driveStoreForDump = useDriveStore()
-            await driveStoreForDump._dumpLocalFileTree('파일저장')
+            const novelsStoreForDump = useNovelsStore()
+            await novelsStoreForDump._dumpLocalFileTree('파일저장')
         } catch (e) {
             console.error('로컬 DB 저장 실패', e)
             state.saveStatus = 'error'

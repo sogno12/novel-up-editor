@@ -12,10 +12,10 @@
 
     <!-- 목록 본문 -->
     <div class="sidebar-files">
-        <div v-if="drive.isLoadingFiles" class="sidebar-loading">
+        <div v-if="novels.isLoadingFiles" class="sidebar-loading">
             <span class="spin">⟳</span> 불러오는 중...
         </div>
-        <div v-else-if="drive.files.length === 0" class="sidebar-empty">
+        <div v-else-if="novels.files.length === 0" class="sidebar-empty">
             화가 없습니다.<br />
             <button class="btn btn-ghost" style="margin-top:12px;font-size:13px" @click="showNewFileModal = true">첫 화
                 만들기
@@ -139,17 +139,17 @@
     </div>
 
     <!-- 이전/다음 편 네비게이션 -->
-    <div class="sidebar-nav" v-if="activeFile && drive.files.length > 1">
+    <div class="sidebar-nav" v-if="activeFile && novels.files.length > 1">
         <button class="btn btn-ghost nav-btn" @click="$emit('prev')" :disabled="currentIdx <= 0 || isLocked">← 이전
             편</button>
         <button class="btn btn-ghost nav-btn" @click="$emit('next')"
-            :disabled="currentIdx >= drive.files.length - 1 || isLocked">다음 편 →</button>
+            :disabled="currentIdx >= novels.files.length - 1 || isLocked">다음 편 →</button>
     </div>
     <!-- 새 화/폴더/가져오기 모달 -->
     <div class="modal-backdrop" v-if="showNewFileModal" @click.self="closeNewFileModal">
         <div class="modal">
             <div class="modal-header">
-                <span class="modal-title">새 화/폴더 추가 — {{ drive.currentNovel?.name }}</span>
+                <span class="modal-title">새 화/폴더 추가 — {{ novels.currentNovel?.name }}</span>
                 <button class="btn-icon" @click="closeNewFileModal">✕</button>
             </div>
 
@@ -273,7 +273,7 @@
 <script setup>
 import { ref, computed, nextTick, watch } from 'vue'
 import { useAuthStore } from '../../stores/auth'
-import { useDriveStore, syncStatus } from '../../stores/drive'
+import { useNovelsStore, syncStatus } from '../../stores/novels'
 import { usePaneStore } from '../../stores/pane'
 import { useSyncQueueStore } from '../../stores/syncQueue'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
@@ -288,7 +288,7 @@ const props = defineProps({
 })
 
 const auth = useAuthStore()
-const drive = useDriveStore()
+const novels = useNovelsStore()
 const pane = usePaneStore()
 const syncQueue = useSyncQueueStore()
 
@@ -318,7 +318,7 @@ function clearImportSelection() {
     wrapInNewFolder.value = true
 }
 
-const isLocked = computed(() => drive.isLoading || drive.isLoadingFiles)
+const isLocked = computed(() => novels.isLoading || novels.isLoadingFiles)
 
 const isConfirmDisabled = computed(() => {
     if (newItemsType.value === 'import') {
@@ -336,15 +336,15 @@ watch(wrapInNewFolder, (newVal) => {
 const openFolders = ref({})
 
 const visibleFolders = computed(() =>
-    drive.files.filter(f => f.isFolder && f.name !== '_Settings' && !f.isSetting)
+    novels.files.filter(f => f.isFolder && f.name !== '_Settings' && !f.isSetting)
 )
 
 function getFilesByFolder(folderId) {
-    return drive.files.filter(f => !f.isFolder && f.chapterId === folderId && !f.isSetting)
+    return novels.files.filter(f => !f.isFolder && f.chapterId === folderId && !f.isSetting)
 }
 
 const uncategorizedFiles = computed(() =>
-    drive.files.filter(f => !f.isFolder && !f.chapterId && !f.isSetting)
+    novels.files.filter(f => !f.isFolder && !f.chapterId && !f.isSetting)
 )
 
 function toggleFolder(folderId) {
@@ -370,7 +370,7 @@ function getSyncTitle(status) {
 }
 
 // ─── 드래그 앤 드롭 (컴포저블 사용) ───
-const { dragOverFolderId, isDragging, onFileDragStart, onDragEnd, onFolderDragOver, onFolderDragLeave, onDropToFolder } = useDragAndDrop(drive)
+const { dragOverFolderId, isDragging, onFileDragStart, onDragEnd, onFolderDragOver, onFolderDragLeave, onDropToFolder } = useDragAndDrop(novels)
 
 // ─── 파일명 + 위치 인라인 수정 ───
 const renamingId = ref(null)
@@ -399,7 +399,7 @@ async function commitRename(file) {
 
     // 이름 변경
     if (newName && newName !== displayName(file.name)) {
-        await drive.renameFile(file.id, newName)
+        await novels.renameFile(file.id, newName)
         const updatedName = newName.endsWith('.md') ? newName : newName + '.md'
         if (pane.leftPane.currentFile?.id === file.id) {
             pane.leftPane.currentFile = { ...pane.leftPane.currentFile, name: updatedName }
@@ -411,7 +411,7 @@ async function commitRename(file) {
 
     // 폴더 위치 변경
     if (newFolderId !== oldFolderId) {
-        await drive.moveFile(file.id, newFolderId)
+        await novels.moveFile(file.id, newFolderId)
     }
 
     isCommitting = false
@@ -456,13 +456,13 @@ async function executeImport() {
 
         if (importSource.value === 'folder' && wrapInNewFolder.value) {
             // 새 폴더를 만들기로 했다면 폴더를 먼저 생성
-            const folderMeta = await drive.createFile(pendingImportFolderName.value, { isFolder: true })
+            const folderMeta = await novels.createFile(pendingImportFolderName.value, { isFolder: true })
             if (folderMeta) {
                 targetChapterId = folderMeta.id
             }
         }
 
-        await drive.enqueueImportedFiles(drive.currentNovel.id, pendingImportFiles.value, targetChapterId)
+        await novels.enqueueImportedFiles(novels.currentNovel.id, pendingImportFiles.value, targetChapterId)
         closeNewFileModal()
     } catch (e) {
         console.error("임포트 진행 중 에러 발생", e)
@@ -485,10 +485,10 @@ async function createFile() {
         let folderInfo = null
         // 선택된 챕터가 있다면 메타데이터용 정보 추출
         if (newItemsType.value === 'file' && selectedFolderId.value) {
-            folderInfo = drive.files.find(f => f.isFolder && f.id === selectedFolderId.value && !f.isSetting)
+            folderInfo = novels.files.find(f => f.isFolder && f.id === selectedFolderId.value && !f.isSetting)
         }
 
-        const file = await drive.createFile(newFileName.value.trim(), {
+        const file = await novels.createFile(newFileName.value.trim(), {
             isFolder: newItemsType.value === 'folder',
             chapterId: newItemsType.value === 'folder' ? null : selectedFolderId.value,
             chapterName: folderInfo ? folderInfo.name : null
@@ -499,7 +499,7 @@ async function createFile() {
 
         // 일반 파일이면 열어줌
         if (!file.isFolder) {
-            const created = drive.files.find(f => f.id === file.id)
+            const created = novels.files.find(f => f.id === file.id)
             if (created) await pane.openInActive(created)
         }
     } finally {

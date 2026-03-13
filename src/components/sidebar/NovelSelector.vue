@@ -1,6 +1,6 @@
 <template>
     <!-- 소설 있을 때: 드롭다운 -->
-    <div class="novel-selector" v-if="drive.novels.length > 0" ref="dropdownRef">
+    <div class="novel-selector" v-if="novels.novels.length > 0" ref="dropdownRef">
         <div class="novel-selector-row">
             <template v-if="isRenamingNovel">
                 <div class="rename-row" style="width: 100%; padding: 0 8px;">
@@ -13,29 +13,29 @@
             <template v-else>
                 <div class="novel-dropdown" @click="showDropdown = !showDropdown">
                     <span class="novel-current-icon">📖</span>
-                    <span class="novel-current-name">{{ drive.currentNovel?.name || '소설 선택' }}</span>
+                    <span class="novel-current-name">{{ novels.currentNovel?.name || '소설 선택' }}</span>
                     <span class="novel-arrow">{{ showDropdown ? '▲' : '▼' }}</span>
                 </div>
-                <button class="btn-icon" v-if="drive.currentNovel" @click.stop="startRename" title="이름 수정">✎</button>
+                <button class="btn-icon" v-if="novels.currentNovel" @click.stop="startRename" title="이름 수정">✎</button>
                 <button class="btn-icon" @click="$emit('new-novel')" title="새 소설 만들기"
-                    :disabled="drive.isLoading || drive.isLoadingFiles">＋</button>
-                <button class="btn-icon novel-delete-btn" v-if="drive.currentNovel"
-                    @click.stop="$emit('delete-novel', drive.currentNovel)" title="이 소설 삭제">✕</button>
+                    :disabled="novels.isLoading || novels.isLoadingFiles">＋</button>
+                <button class="btn-icon novel-delete-btn" v-if="novels.currentNovel"
+                    @click.stop="$emit('delete-novel', novels.currentNovel)" title="이 소설 삭제">✕</button>
             </template>
         </div>
         <!-- 드롭다운 목록 -->
         <div class="novel-dropdown-list" v-if="showDropdown">
-            <div v-for="novel in drive.novels" :key="novel.id" class="novel-option"
-                :class="{ active: drive.currentNovel?.id === novel.id }" @click="selectNovel(novel)">
+            <div v-for="novel in novels.novels" :key="novel.id" class="novel-option"
+                :class="{ active: novels.currentNovel?.id === novel.id }" @click="selectNovel(novel)">
                 <span>📄</span>
                 <span>{{ novel.name }}</span>
-                <span v-if="drive.currentNovel?.id === novel.id" class="novel-check">✓</span>
+                <span v-if="novels.currentNovel?.id === novel.id" class="novel-check">✓</span>
             </div>
         </div>
     </div>
 
     <!-- 소설 없을 때 -->
-    <div class="sidebar-empty-novels" v-else-if="!drive.isLoading">
+    <div class="sidebar-empty-novels" v-else-if="!novels.isLoading">
         <p>소설이 없습니다</p>
         <button class="btn btn-primary" style="font-size:13px;margin-top:10px" @click="$emit('new-novel')">
             첫 소설 만들기 ＋
@@ -45,12 +45,12 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
-import { useDriveStore } from '../../stores/drive'
+import { useNovelsStore } from '../../stores/novels'
 import { usePaneStore } from '../../stores/pane'
 
 const emit = defineEmits(['new-novel', 'delete-novel'])
 
-const drive = useDriveStore()
+const novels = useNovelsStore()
 const pane = usePaneStore()
 
 const showDropdown = ref(false)
@@ -61,18 +61,18 @@ const renameNovelDraft = ref('')
 let renameInputRef = null
 
 function startRename() {
-    if (!drive.currentNovel || drive.isLoading || drive.isLoadingFiles) return
+    if (!novels.currentNovel || novels.isLoading || novels.isLoadingFiles) return
     isRenamingNovel.value = true
-    renameNovelDraft.value = drive.currentNovel.name
+    renameNovelDraft.value = novels.currentNovel.name
     import('vue').then(({ nextTick }) => nextTick(() => renameInputRef?.select()))
 }
 
 async function commitRename() {
-    if (!isRenamingNovel.value || !drive.currentNovel) return
+    if (!isRenamingNovel.value || !novels.currentNovel) return
     const newName = renameNovelDraft.value.trim()
 
-    if (newName && newName !== drive.currentNovel.name) {
-        await drive.renameNovel(drive.currentNovel.id, newName)
+    if (newName && newName !== novels.currentNovel.name) {
+        await novels.renameNovel(novels.currentNovel.id, newName)
     }
 
     isRenamingNovel.value = false
@@ -84,12 +84,12 @@ function cancelRename() {
 
 async function selectNovel(novel) {
     showDropdown.value = false
-    await drive.selectNovel(novel)
-    if (pane.leftPane.currentFile && !drive.files.find(f => f.id === pane.leftPane.currentFile.id)) {
+    await novels.selectNovel(novel)
+    if (pane.leftPane.currentFile && !novels.files.find(f => f.id === pane.leftPane.currentFile.id)) {
         pane.leftPane.currentFile = null
         pane.leftPane.content = ''
     }
-    if (pane.rightPane.currentFile && !drive.files.find(f => f.id === pane.rightPane.currentFile.id)) {
+    if (pane.rightPane.currentFile && !novels.files.find(f => f.id === pane.rightPane.currentFile.id)) {
         pane.rightPane.currentFile = null
         pane.rightPane.content = ''
     }

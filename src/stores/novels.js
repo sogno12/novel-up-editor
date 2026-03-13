@@ -21,7 +21,7 @@ export const syncStatus = {
     remote_newer_moved: 'remote_newer_moved',   // 클라우드에 새 내용 + 로컬에서 위치 변경 (주의필요)
 }
 
-export const useDriveStore = defineStore('drive', () => {
+export const useNovelsStore = defineStore('novels', () => {
     const novels = ref([])       // 소설 목록 (서브폴더들)
     const files = ref([])        // 현재 선택된 소설의 화 목록
     const rootFolderId = ref(null)    // NovelUp 루트 폴더 ID
