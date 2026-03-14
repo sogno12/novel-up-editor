@@ -97,7 +97,7 @@ watch(() => auth.viewState, async (newState) => {
       // 온라인 구글 연결 상태라면 백그라운드 구글 드라이브 데이터 동기화
       if (auth.accessToken) {
         logStore.initLogs().then(() => {
-          logStore.syncWithNovels()
+          logStore.syncWithLogs()
         })
         await novels.listNovelsRemote()
       }
@@ -115,7 +115,7 @@ watch(() => auth.isExpired, (isNowExpired, wasExpired) => {
       console.log('[App] Token refreshed. 큐 대기 목록 갱신 (자동 실행 없음).')
       novels.listNovelsRemote()
       syncQueue.hydrateQueue() // 큐 목록만 갱신 (processQueue는 수동)
-      logStore.syncWithNovels()
+      logStore.syncWithLogs()
     }
   }
 })

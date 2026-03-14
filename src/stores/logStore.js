@@ -66,14 +66,14 @@ export const useLogStore = defineStore('log', {
             }
         },
 
-        async uploadToNovels() {
+        async updateLogFile() {
             try {
-                const { useNovelsStore } = await import('./novels')
-                const novels = useNovelsStore()
+                const { useDriveApi } = await import('./drive-api')
+                const driveApi = useDriveApi()
                 if (!this.novelsLogFileId) {
-                    this.novelsLogFileId = await novels.getOrCreateLogFile()
+                    this.novelsLogFileId = await driveApi.getOrCreateLogFile()
                 }
-                await novels.updateLogFile(this.novelsLogFileId, this.logs)
+                await driveApi.updateLogFile(this.novelsLogFileId, this.logs)
                 console.log('📝 Logs successfully synced to Google Novels')
             } catch (error) {
                 console.error('Failed to sync logs to Novels:', error)
@@ -81,16 +81,16 @@ export const useLogStore = defineStore('log', {
         },
 
         // 앱 켤 때 구글 드라이브에서 내려받기 및 병합
-        async syncWithNovels() {
+        async syncWithLogs() {
             if (this.syncInProgress) return
             this.syncInProgress = true
             try {
-                const { useNovelsStore } = await import('./novels')
-                const novels = useNovelsStore()
+                const { useDriveApi } = await import('./drive-api')
+                const driveApi = useDriveApi()
                 if (!this.novelsLogFileId) {
-                    this.novelsLogFileId = await novels.getOrCreateLogFile()
+                    this.novelsLogFileId = await driveApi.getOrCreateLogFile()
                 }
-                const novelsLogs = await novels.readLogFile(this.novelsLogFileId)
+                const novelsLogs = await driveApi.readLogFile(this.novelsLogFileId)
                 await this.syncFromNovels(novelsLogs)
                 console.log('📝 Logs successfully synced from Google Novels')
             } catch (error) {

@@ -1,11 +1,9 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useAuthStore } from './auth'
 import { useLocalStore } from './local'
 import { useSyncQueueStore } from './syncQueue'
-
-const BASE = 'https://www.googleapis.com/drive/v3'
-const UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3'
+import { useDriveApi } from './drive-api'
 
 const SETTINGS_FOLDER_NAME = '_Settings'
 const LOCAL_SATRT_WITH = 'local_'
@@ -24,47 +22,16 @@ export const syncStatus = {
 export const useNovelsStore = defineStore('novels', () => {
     const novels = ref([])       // 소설 목록 (서브폴더들)
     const files = ref([])        // 현재 선택된 소설의 화 목록
-    const rootFolderId = ref(null)    // NovelUp 루트 폴더 ID
     const currentNovel = ref(null)    // { id, name } 현재 선택된 소설
     const isLoading = ref(false)
     const isLoadingFiles = ref(false)
     const error = ref(null)
+    const driveApi = useDriveApi()
+    const rootFolderId = computed(() => driveApi.rootFolderId)
 
-    function authHeader() {
-        const auth = useAuthStore()
-        return `Bearer ${auth.accessToken}`
-    }
     // 동기화 큐에 파일 ID 추가
     function enqueue(fileId) {
         useSyncQueueStore().enqueue(fileId)
-    }
-
-    // 공통 통신 래퍼 함수 (모든 구글 API는 이 함수를 통과합니다)
-    async function fetchWithAuth(url, options = {}) {
-        const fetchOptions = { ...options }
-        fetchOptions.headers = { ...(options.headers || {}) }
-        fetchOptions.headers['Authorization'] = authHeader()
-
-        if (!(fetchOptions.body instanceof window.FormData) && !fetchOptions.headers['Content-Type']) {
-            fetchOptions.headers['Content-Type'] = 'application/json'
-        }
-
-        const res = await fetch(url, fetchOptions)
-
-        if (res.status === 401) {
-            console.warn('구글 토큰이 만료되었습니다. 재로그인 처리 대기.')
-            const auth = useAuthStore()
-            auth.isExpired = true
-            auth.isTokenExpiredModalOpen = true
-            throw new Error('TOKEN_EXPIRED')
-        }
-
-        if (!res.ok) {
-            const errorData = await res.json().catch(() => ({}))
-            throw new Error(errorData.error?.message || `API_ERROR: ${res.status}`)
-        }
-
-        return res
     }
 
     // 🔒 로컬 ID 통합 생성기
@@ -75,45 +42,7 @@ export const useNovelsStore = defineStore('novels', () => {
         return LOCAL_SATRT_WITH + Date.now() + '_' + Math.floor(Math.random() * 1000000)
     }
 
-    // 🔒 Race Condition 방어: 동시 호출 시 한 번만 실행되도록 Promise 캐싱
-    let _findRootPromise = null
-
-    async function findOrCreateRootFolder() {
-        // 1. 이미 메모리에 ID가 있다면 즉시 반환
-        if (rootFolderId.value) return rootFolderId.value
-
-        // 2. 이미 누군가 폴더를 찾거나 만드는 중이라면 그 약속(Promise)에 합류
-        if (_findRootPromise) return _findRootPromise
-
-        _findRootPromise = (async () => {
-            try {
-                const name = import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp'
-                const q = encodeURIComponent(`name='${name}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-                // createdTime 정렬: 가장 오래된(원본) 폴더를 우선 사용
-                const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=createdTime`)
-
-                const data = await res.json()
-                if (data.files && data.files.length > 0) {
-                    if (data.files.length > 1) {
-                        console.warn(`[Drive] ⚠️ "${name}" 루트 폴더가 ${data.files.length}개 발견됨! 가장 오래된 폴더를 사용합니다:`, data.files.map(f => `${f.name}(${f.id.slice(0, 12)}, created=${f.createdTime})`))
-                    }
-                    rootFolderId.value = data.files[0].id
-                } else {
-                    const createRes = await fetchWithAuth(`${BASE}/files`, {
-                        method: 'POST',
-                        body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' })
-                    })
-                    const folder = await createRes.json()
-                    rootFolderId.value = folder.id
-                }
-                return rootFolderId.value
-            } finally {
-                _findRootPromise = null // 작업 완료 후 초기화
-            }
-        })()
-
-        return _findRootPromise
-    }
+    // findOrCreateRootFolder는 driveApi 내부로 이동되었습니다.
 
     // 오프라인 퍼스트 소설 목록 로딩 (로컬 DB 전용)
     async function listNovelsLocal() {
@@ -153,15 +82,12 @@ export const useNovelsStore = defineStore('novels', () => {
 
         try {
             // 2. 백그라운드 구글 드라이브 조회
-            await findOrCreateRootFolder()
-            const q = encodeURIComponent(`'${rootFolderId.value}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-            const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=name`)
-            const data = await res.json()
+            const fetchedItems = await driveApi.getCloudNovels()
             // 클라우드와 로컬 대조: 로컬에 pending_delete가 마킹된 소설 제외
             const localNovels = await localStore.getNovelsLocal() || []
             const pendingDeletes = new Set(localNovels.filter(n => n.syncStatus === 'pending_delete').map(n => n.id))
 
-            const fetched = (data.files || [])
+            const fetched = fetchedItems
                 .filter(n => !pendingDeletes.has(n.id))
                 .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 
@@ -309,10 +235,8 @@ export const useNovelsStore = defineStore('novels', () => {
             }
 
             // 🚨 2. 백그라운드 구글 드라이브 메타데이터 조회
-            const q = encodeURIComponent(`'${id}' in parents and (mimeType='application/vnd.google-apps.folder' or name contains '.md' or name contains '.json') and trashed=false`)
-            const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,mimeType,modifiedTime,size)&orderBy=name&pageSize=500`)
-            const data = await res.json()
-            const cloudItems = (data.files || [])
+            const { cloudFiles: rawCloudFiles, cloudFolders: rawCloudFolders } = await driveApi.getCloudFiles(id)
+            const cloudItems = [...rawCloudFiles, ...rawCloudFolders]
 
             // 🛡️ 방어: 클라우드 조회 결과가 비었지만 로컬에 데이터가 있는 경우
             // → drive.file 스코프로 인한 접근 제한 또는 잘못된 루트 폴더 참조로 판단, 로컬 캐시 유지
@@ -321,81 +245,8 @@ export const useNovelsStore = defineStore('novels', () => {
                 return
             }
 
-            const cloudFolders = cloudItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
-            let cloudFiles = cloudItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')
-
-            // 🔍 [진단] 1단계: 소설 직속 폴더/파일
-            console.log(`[listFiles ONLINE] 1단계 소설직속: folders=${cloudFolders.map(f => f.name).join(',')} | files=${cloudFiles.map(f => f.name).join(',')}`)
-
-            let allFolders = [...cloudFolders]
-
-            if (cloudFolders.length > 0) {
-                const folderIdsQuery = cloudFolders.map(f => `'${f.id}' in parents`).join(' or ')
-                const subQ = encodeURIComponent(`(${folderIdsQuery}) and (mimeType='application/vnd.google-apps.folder' or name contains '.md' or name contains '.json') and trashed=false`)
-                const subRes = await fetchWithAuth(`${BASE}/files?q=${subQ}&fields=files(id,name,parents,mimeType,modifiedTime,size)&orderBy=name&pageSize=500`)
-                const subData = await subRes.json()
-                const subItems = (subData.files || [])
-
-                const subFolders = subItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
-                const subFiles = subItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')
-
-                // 🔍 [진단] 2단계: 하위 항목
-                console.log(`[listFiles ONLINE] 2단계 하위: subFolders=${subFolders.map(f => `${f.name}(parent=${f.parents?.[0]?.slice(0, 10)})`).join(',')} | subFiles=${subFiles.map(f => `${f.name}(parent=${f.parents?.[0]?.slice(0, 10)})`).join(',')}`)
-
-                for (const subFile of subFiles) {
-                    const parentFolderId = subFile.parents ? subFile.parents[0] : null
-                    if (parentFolderId) {
-                        subFile.chapterId = parentFolderId
-                        const folderInfo = cloudFolders.find(f => f.id === parentFolderId)
-                        if (folderInfo) {
-                            subFile.chapterName = folderInfo.name
-                            if (folderInfo.name === SETTINGS_FOLDER_NAME) {
-                                subFile.isSetting = true
-                            }
-                        }
-                        // 🔍 [진단] 파일-부모 매칭
-                        console.log(`  [2단계] 파일 "${subFile.name}" → 부모폴더="${folderInfo?.name || '미발견'}" → isSetting=${subFile.isSetting || false}`)
-                    }
-                }
-                cloudFiles = [...cloudFiles, ...subFiles]
-
-                for (const subFold of subFolders) {
-                    const parentFolderId = subFold.parents ? subFold.parents[0] : null
-                    if (parentFolderId) {
-                        const folderInfo = cloudFolders.find(f => f.id === parentFolderId)
-                        if (folderInfo && folderInfo.name === SETTINGS_FOLDER_NAME) {
-                            subFold.isSetting = true
-                        }
-                        // 🔍 [진단] 폴더-부모 매칭
-                        console.log(`  [2단계] 폴더 "${subFold.name}" → 부모폴더="${folderInfo?.name || '미발견'}" → isSetting=${subFold.isSetting || false}`)
-                    }
-                }
-                allFolders = [...allFolders, ...subFolders]
-
-                // 1-depth Settings Folders 내부의 파일 조회
-                if (subFolders.length > 0) {
-                    const subSubFolderIdsQuery = subFolders.map(f => `'${f.id}' in parents`).join(' or ')
-                    const subSubQ = encodeURIComponent(`(${subSubFolderIdsQuery}) and (name contains '.md' or name contains '.json') and trashed=false`)
-                    const subSubRes = await fetchWithAuth(`${BASE}/files?q=${subSubQ}&fields=files(id,name,parents,modifiedTime,size)&orderBy=name&pageSize=500`)
-                    const subSubData = await subSubRes.json()
-                    const subSubFiles = (subSubData.files || [])
-
-                    for (const ssf of subSubFiles) {
-                        const parentFolderId = ssf.parents ? ssf.parents[0] : null
-                        if (parentFolderId) {
-                            ssf.chapterId = parentFolderId
-                            const folderInfo = subFolders.find(f => f.id === parentFolderId)
-                            if (folderInfo) {
-                                ssf.chapterName = folderInfo.name
-                                ssf.isSetting = true
-                            }
-                            // 🔍 [진단] 3단계 파일-부모 매칭
-                            console.log(`  [3단계] 파일 "${ssf.name}" → 부모폴더="${folderInfo?.name || '미발견'}" → isSetting=${ssf.isSetting || false}`)
-                        }
-                    }
-                    cloudFiles = [...cloudFiles, ...subSubFiles]
-                }
-            }
+            let cloudFiles = rawCloudFiles
+            let allFolders = rawCloudFolders
 
             // 🔍 [진단] 최종 isSetting 현황
             const settingFiles = cloudFiles.filter(f => f.isSetting)
@@ -505,16 +356,7 @@ export const useNovelsStore = defineStore('novels', () => {
     }
 
     async function getFileContent(fileId) {
-        try {
-            const res = await fetchWithAuth(`${BASE}/files/${fileId}?alt=media`)
-            return await res.text()
-        } catch (e) {
-            if (e.message && e.message.includes('Use Export')) {
-                const res = await fetchWithAuth(`${BASE}/files/${fileId}/export?mimeType=text/plain`)
-                return await res.text()
-            }
-            throw e
-        }
+        return await driveApi.getFileContent(fileId)
     }
 
     async function createNovel(name) {
@@ -554,47 +396,7 @@ export const useNovelsStore = defineStore('novels', () => {
         return newFolder
     }
 
-    async function getOrCreateLogFile() {
-        const localStore = useLocalStore()
-        const profileId = localStore.activeProfileId || 'default'
-        const logFileName = `NovelUp_Logs_${profileId}.json`
-
-        if (!rootFolderId.value) await findOrCreateRootFolder()
-        const q = encodeURIComponent(`name='${logFileName}' and '${rootFolderId.value}' in parents and trashed=false`)
-        const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id)`)
-        const data = await res.json()
-
-        if (data.files && data.files.length > 0) {
-            return data.files[0].id
-        }
-
-        const meta = { name: logFileName, parents: [rootFolderId.value] }
-        const createRes = await fetchWithAuth(`${BASE}/files`, {
-            method: 'POST',
-            body: JSON.stringify(meta)
-        })
-        const created = await createRes.json()
-
-        await updateLogFile(created.id, [])
-        return created.id
-    }
-
-    async function readLogFile(fileId) {
-        const res = await fetchWithAuth(`${BASE}/files/${fileId}?alt=media`)
-        if (!res.ok) return []
-        return await res.json()
-    }
-
-    async function updateLogFile(fileId, logs) {
-        const meta = { mimeType: 'application/json' }
-        const form = new FormData()
-        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-        form.append('file', new Blob([JSON.stringify(logs)], { type: 'application/json' }))
-        await fetchWithAuth(`${UPLOAD_BASE}/files/${fileId}?uploadType=multipart`, {
-            method: 'PATCH',
-            body: form
-        })
-    }
+    // Log 파일 API는 drive-api로 완전히 분리되었습니다.
 
     // === 수동 제어(오프라인 퍼스트) 관련 임포트된 함수들 === 
 
@@ -694,7 +496,7 @@ export const useNovelsStore = defineStore('novels', () => {
     async function deleteFileDirect(fileId) {
         const localStore = useLocalStore()
         try {
-            await fetchWithAuth(`${BASE}/files/${fileId}`, { method: 'DELETE' })
+            await driveApi.deleteCloudFile(fileId)
             console.log(`[Drive] deleteFileDirect: 클라우드 삭제 완료 ${fileId}`)
         } catch (e) {
             // 404 = 이미 삭제됨 → 정상 처리
@@ -860,7 +662,7 @@ export const useNovelsStore = defineStore('novels', () => {
             if (novel.syncStatus === syncStatus.pending_delete) {
                 if (!novel.id.startsWith(LOCAL_SATRT_WITH)) {
                     try {
-                        await fetchWithAuth(`${BASE}/files/${novel.id}`, { method: 'DELETE' })
+                        await driveApi.deleteCloudFile(novel.id)
                     } catch (e) {
                         if (e.status !== 404) throw e
                     }
@@ -879,11 +681,7 @@ export const useNovelsStore = defineStore('novels', () => {
             // 2. 신규 생성 (local_)
             if (novel.id.startsWith(LOCAL_SATRT_WITH)) {
                 console.log('☁️ 신규 소설 폴더를 구글 드라이브에 생성합니다:', novel.name)
-                const res = await fetchWithAuth(`${BASE}/files`, {
-                    method: 'POST',
-                    body: JSON.stringify({ name: novel.name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
-                })
-                const cloudFolder = await res.json()
+                const cloudFolder = await driveApi.createCloudNovel(novel.name)
 
                 const oldNovelId = novel.id
                 novel.id = cloudFolder.id
@@ -920,10 +718,7 @@ export const useNovelsStore = defineStore('novels', () => {
             // 3. 이름 수정 (PATCH)
             if (novel.syncStatus === syncStatus.local_unsynced) {
                 console.log('☁️ 소설 이름 변경 클라우드 반영:', novel.name)
-                await fetchWithAuth(`${BASE}/files/${novel.id}`, {
-                    method: 'PATCH',
-                    body: JSON.stringify({ name: novel.name })
-                })
+                await driveApi.updateCloudNovelName(novel.id, novel.name)
                 novel.syncStatus = syncStatus.synced
 
                 let savedNovels = await localStore.getNovelsLocal() || []
@@ -1026,15 +821,7 @@ export const useNovelsStore = defineStore('novels', () => {
                         if (sf) parentId = sf.id
                     }
 
-                    const res = await fetchWithAuth(`${BASE}/files`, {
-                        method: 'POST',
-                        body: JSON.stringify({
-                            name: file.name,
-                            mimeType: 'application/vnd.google-apps.folder',
-                            parents: [parentId]
-                        })
-                    })
-                    const cloudFolder = await res.json()
+                    const cloudFolder = await driveApi.createCloudFolder(file.name, parentId)
 
                     const oldId = file.id
                     file.id = cloudFolder.id
@@ -1080,16 +867,7 @@ export const useNovelsStore = defineStore('novels', () => {
                     }
                     const mimeType = file.name.endsWith('.json') ? 'application/json' : 'text/markdown'
 
-                    const meta = { name: file.name, parents: [parentId], mimeType: mimeType }
-                    const form = new FormData()
-                    form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-                    form.append('file', new Blob([freshContent], { type: mimeType }))
-
-                    const res = await fetchWithAuth(`${UPLOAD_BASE}/files?uploadType=multipart`, {
-                        method: 'POST',
-                        body: form
-                    })
-                    const cloudFile = await res.json()
+                    const cloudFile = await driveApi.createCloudFile(file.name, parentId, freshContent, mimeType)
 
                     // ID 스와핑 처리를 위한 명시적 작업 (Memory Arrays 갱신)
                     const oldId = file.id
@@ -1126,10 +904,7 @@ export const useNovelsStore = defineStore('novels', () => {
                         }
                     }
 
-                    await fetchWithAuth(
-                        `${BASE}/files/${file.id}?addParents=${newParentId}&removeParents=${removeParentId}&fields=id,parents`,
-                        { method: 'PATCH', body: JSON.stringify({}) }
-                    )
+                    await driveApi.moveCloudFile(file.id, newParentId, removeParentId)
                     console.log(`[Drive] pushFile(pending_move): 클라우드 이동 완료 ${file.id}`)
                     // 임시 필드 정리
                     delete file.pendingRemoveParentId
@@ -1137,21 +912,10 @@ export const useNovelsStore = defineStore('novels', () => {
                 } else if (!file.isFolder) {
                     // 일반 내용 업데이트 (기존 로직) + 이름 메타데이터 함께 업데이트
                     const mimeType = file.name.endsWith('.json') ? 'application/json' : 'text/markdown'
-                    const meta = { name: file.name }
-                    const form = new FormData()
-                    form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-                    form.append('file', new Blob([freshContent], { type: mimeType }))
-
-                    await fetchWithAuth(`${UPLOAD_BASE}/files/${file.id}?uploadType=multipart`, {
-                        method: 'PATCH',
-                        body: form
-                    })
+                    await driveApi.updateCloudFileMultipart(file.id, file.name, freshContent, mimeType)
                 } else if (file.isFolder) {
                     // 폴더는 메타데이터(name)만 업데이트
-                    await fetchWithAuth(`${BASE}/files/${file.id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ name: file.name })
-                    })
+                    await driveApi.updateCloudFolderData(file.id, file.name)
                 }
             }
 
@@ -1167,7 +931,7 @@ export const useNovelsStore = defineStore('novels', () => {
             // 원고 푸시와 함께 로그도 드라이브에 명시적으로 업로드 (단, 일괄 동기화 시에는 생략 가능)
             if (!skipLogUpload) {
                 const logStore = (await import('./logStore')).useLogStore()
-                await logStore.uploadToDrive()
+                await logStore.updateLogFile()
             }
 
         } catch (e) {
@@ -1183,18 +947,7 @@ export const useNovelsStore = defineStore('novels', () => {
             const localStore = useLocalStore()
             let content = ''
 
-            try {
-                const res = await fetchWithAuth(`${BASE}/files/${file.id}?alt=media`)
-                content = await res.text()
-            } catch (e) {
-                // 구글 문서(Docs) 포맷인 경우 Export API를 통해 다운로드 시도
-                if (e.message && e.message.includes('Use Export')) {
-                    const res = await fetchWithAuth(`${BASE}/files/${file.id}/export?mimeType=text/plain`)
-                    content = await res.text()
-                } else {
-                    throw e
-                }
-            }
+            content = await driveApi.getFileContent(file.id)
 
             file.content = content
             file.syncStatus = syncStatus.synced
@@ -1214,11 +967,7 @@ export const useNovelsStore = defineStore('novels', () => {
 
     async function updateFile(fileId, content) {
         // 기존 호환성용 API. 나중에 pushFile(fileId) 등에서 재사용될 수 있음.
-        await fetchWithAuth(`${UPLOAD_BASE}/files/${fileId}?uploadType=media`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'text/markdown' },
-            body: content
-        })
+        await driveApi.updateCloudFileMedia(fileId, content)
     }
 
     // 메모리 누수 방지: 계정 전환 시 이전 유저의 목록 잔재 날리기
@@ -1296,7 +1045,7 @@ export const useNovelsStore = defineStore('novels', () => {
         listNovels, listNovelsLocal, listNovelsRemote, selectNovel, listFiles,
         getFileContent, createNovel, createFile,
         updateFile, pushFile, pushNovel, pullFile, deleteFile, deleteFileDirect, deleteNovel, renameNovel, renameFile, moveFile,
-        getOrCreateLogFile, readLogFile, updateLogFile, resetStore,
+        resetStore,
         enqueueImportedFiles,
         _dumpLocalFileTree  // 진단용 export
     }
