@@ -9,6 +9,7 @@ const SETTINGS_FOLDER_NAME = '_Settings'
 
 export const useDriveApi = defineStore('drive-api', () => {
     const rootFolderId = ref(null)
+    const logFileId = ref(null) // Cache for log file ID
 
     function authHeader() {
         const auth = useAuthStore()
@@ -41,6 +42,23 @@ export const useDriveApi = defineStore('drive-api', () => {
         }
 
         return res
+    }
+
+    function buildMultipartRelatedBody(metadata, content, mimeType) {
+        const boundary = '-------314159265358979323846'
+        const delimiter = `\r\n--${boundary}\r\n`
+        const close_delim = `\r\n--${boundary}--`
+
+        const body =
+            delimiter +
+            'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+            JSON.stringify(metadata) +
+            delimiter +
+            `Content-Type: ${mimeType}\r\n\r\n` +
+            content +
+            close_delim
+
+        return { body, boundary }
     }
 
     let _findRootPromise = null
@@ -85,84 +103,73 @@ export const useDriveApi = defineStore('drive-api', () => {
     async function getCloudNovels() {
         await findOrCreateRootFolder()
         const q = encodeURIComponent(`'${rootFolderId.value}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-        const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=name`)
-        const data = await res.json()
-        return data.files || []
+
+        let allNovels = []
+        let pageToken = null
+
+        do {
+            const pageTokenParam = pageToken ? `&pageToken=${pageToken}` : ''
+            const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=nextPageToken,files(id,name,createdTime)&orderBy=name&pageSize=1000${pageTokenParam}`)
+            const data = await res.json()
+            if (data.files) allNovels = allNovels.concat(data.files)
+            pageToken = data.nextPageToken
+        } while (pageToken)
+
+        return allNovels
     }
 
     async function getCloudFiles(folderId) {
-        const q = encodeURIComponent(`'${folderId}' in parents and (mimeType='application/vnd.google-apps.folder' or name contains '.md' or name contains '.json') and trashed=false`)
-        const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id,name,mimeType,modifiedTime,size)&orderBy=name&pageSize=500`)
-        const data = await res.json()
-        const cloudItems = data.files || []
+        let allFiles = []
+        let allFolders = []
 
-        const cloudFolders = cloudItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
-        let cloudFiles = cloudItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')
+        let foldersToSearch = [folderId]
+        const folderIsSettingMap = { [folderId]: false }
 
-        let allFolders = [...cloudFolders]
+        while (foldersToSearch.length > 0) {
+            const chunk = foldersToSearch.splice(0, 30)
+            const parentQuery = chunk.map(id => `'${id}' in parents`).join(' or ')
+            const q = encodeURIComponent(`(${parentQuery}) and (mimeType='application/vnd.google-apps.folder' or name contains '.md' or name contains '.json') and trashed=false`)
 
-        if (cloudFolders.length > 0) {
-            const folderIdsQuery = cloudFolders.map(f => `'${f.id}' in parents`).join(' or ')
-            const subQ = encodeURIComponent(`(${folderIdsQuery}) and (mimeType='application/vnd.google-apps.folder' or name contains '.md' or name contains '.json') and trashed=false`)
-            const subRes = await fetchWithAuth(`${BASE}/files?q=${subQ}&fields=files(id,name,parents,mimeType,modifiedTime,size)&orderBy=name&pageSize=500`)
-            const subData = await subRes.json()
-            const subItems = subData.files || []
+            let pageToken = null
+            let fetchedItems = []
 
-            const subFolders = subItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
-            const subFiles = subItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')
+            do {
+                const pageTokenParam = pageToken ? `&pageToken=${pageToken}` : ''
+                const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=nextPageToken,files(id,name,parents,mimeType,modifiedTime,size)&orderBy=name&pageSize=1000${pageTokenParam}`)
+                const data = await res.json()
+                if (data.files) fetchedItems = fetchedItems.concat(data.files)
+                pageToken = data.nextPageToken
+            } while (pageToken)
 
-            for (const subFile of subFiles) {
-                const parentFolderId = subFile.parents ? subFile.parents[0] : null
-                if (parentFolderId) {
-                    subFile.chapterId = parentFolderId
-                    const folderInfo = cloudFolders.find(f => f.id === parentFolderId)
-                    if (folderInfo) {
-                        subFile.chapterName = folderInfo.name
-                        if (folderInfo.name === SETTINGS_FOLDER_NAME) {
-                            subFile.isSetting = true
-                        }
-                    }
-                }
+            const newFolders = fetchedItems.filter(item => item.mimeType === 'application/vnd.google-apps.folder')
+            const newFiles = fetchedItems.filter(item => item.mimeType !== 'application/vnd.google-apps.folder')
+
+            for (const folder of newFolders) {
+                const parentId = folder.parents ? folder.parents[0] : null
+                const parentIsSetting = parentId ? folderIsSettingMap[parentId] : false
+                folder.isSetting = parentIsSetting || folder.name === SETTINGS_FOLDER_NAME
+
+                folderIsSettingMap[folder.id] = folder.isSetting
+                foldersToSearch.push(folder.id)
+                allFolders.push(folder)
             }
-            cloudFiles = [...cloudFiles, ...subFiles]
 
-            for (const subFold of subFolders) {
-                const parentFolderId = subFold.parents ? subFold.parents[0] : null
-                if (parentFolderId) {
-                    const folderInfo = cloudFolders.find(f => f.id === parentFolderId)
-                    if (folderInfo && folderInfo.name === SETTINGS_FOLDER_NAME) {
-                        subFold.isSetting = true
+            for (const file of newFiles) {
+                const parentId = file.parents ? file.parents[0] : null
+                if (parentId && parentId !== folderId) {
+                    file.chapterId = parentId
+                    const parentFolder = allFolders.find(f => f.id === parentId)
+                    if (parentFolder) {
+                        file.chapterName = parentFolder.name
                     }
                 }
-            }
-            allFolders = [...allFolders, ...subFolders]
-
-            // 1-depth Settings Folders 내부의 파일 조회
-            if (subFolders.length > 0) {
-                const subSubFolderIdsQuery = subFolders.map(f => `'${f.id}' in parents`).join(' or ')
-                const subSubQ = encodeURIComponent(`(${subSubFolderIdsQuery}) and (name contains '.md' or name contains '.json') and trashed=false`)
-                const subSubRes = await fetchWithAuth(`${BASE}/files?q=${subSubQ}&fields=files(id,name,parents,modifiedTime,size)&orderBy=name&pageSize=500`)
-                const subSubData = await subSubRes.json()
-                const subSubFiles = subSubData.files || []
-
-                for (const ssf of subSubFiles) {
-                    const parentFolderId = ssf.parents ? ssf.parents[0] : null
-                    if (parentFolderId) {
-                        ssf.chapterId = parentFolderId
-                        const folderInfo = subFolders.find(f => f.id === parentFolderId)
-                        if (folderInfo) {
-                            ssf.chapterName = folderInfo.name
-                            ssf.isSetting = true
-                        }
-                    }
-                }
-                cloudFiles = [...cloudFiles, ...subSubFiles]
+                file.isSetting = parentId ? folderIsSettingMap[parentId] : false
+                allFiles.push(file)
             }
         }
 
-        cloudFiles.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-
-        return { cloudFiles, cloudFolders: allFolders }
+        allFiles.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+        return { cloudFiles: allFiles, cloudFolders: allFolders }
     }
 
     async function getFileContent(fileId) {
@@ -178,16 +185,10 @@ export const useDriveApi = defineStore('drive-api', () => {
         }
     }
 
-    async function createCloudNovel(name) {
-        await findOrCreateRootFolder()
-        const res = await fetchWithAuth(`${BASE}/files`, {
-            method: 'POST',
-            body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [rootFolderId.value] })
-        })
-        return await res.json()
-    }
+    // createCloudNovel 통합됨 -> createCloudFolder 사용
 
-    async function updateCloudNovelName(id, name) {
+    // updateCloudNovelName 및 updateCloudFolderData 통합
+    async function updateCloudItemName(id, name) {
         await fetchWithAuth(`${BASE}/files/${id}`, {
             method: 'PATCH',
             body: JSON.stringify({ name })
@@ -198,7 +199,12 @@ export const useDriveApi = defineStore('drive-api', () => {
         await fetchWithAuth(`${BASE}/files/${id}`, { method: 'DELETE' })
     }
 
-    async function createCloudFolder(name, parentId) {
+    // 폴더 이름과 부모 ID를 받아 폴더 생성 (parentId가 없으면 루트 폴더에 생성)
+    async function createCloudFolder(name, parentId = null) {
+        if (!parentId) {
+            await findOrCreateRootFolder()
+            parentId = rootFolderId.value
+        }
         const res = await fetchWithAuth(`${BASE}/files`, {
             method: 'POST',
             body: JSON.stringify({
@@ -212,33 +218,26 @@ export const useDriveApi = defineStore('drive-api', () => {
 
     async function createCloudFile(name, parentId, content, mimeType) {
         const meta = { name, parents: [parentId], mimeType }
-        const form = new FormData()
-        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-        form.append('file', new Blob([content], { type: mimeType }))
+        const { body, boundary } = buildMultipartRelatedBody(meta, content, mimeType)
 
         const res = await fetchWithAuth(`${UPLOAD_BASE}/files?uploadType=multipart`, {
             method: 'POST',
-            body: form
+            headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+            body: body
         })
         return await res.json()
     }
 
-    async function updateCloudFolderData(id, name) {
-        await fetchWithAuth(`${BASE}/files/${id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ name })
-        })
-    }
+    // updateCloudFolderData 통합됨 -> updateCloudItemName 사용
 
     async function updateCloudFileMultipart(id, name, content, mimeType) {
         const meta = { name }
-        const form = new FormData()
-        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-        form.append('file', new Blob([content], { type: mimeType }))
+        const { body, boundary } = buildMultipartRelatedBody(meta, content, mimeType)
 
         await fetchWithAuth(`${UPLOAD_BASE}/files/${id}?uploadType=multipart`, {
             method: 'PATCH',
-            body: form
+            headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+            body: body
         })
     }
 
@@ -249,37 +248,52 @@ export const useDriveApi = defineStore('drive-api', () => {
         )
     }
 
-    async function updateCloudFileMedia(id, content) {
+    async function updateCloudFileMedia(id, content, mimeType = 'text/markdown') {
         await fetchWithAuth(`${UPLOAD_BASE}/files/${id}?uploadType=media`, {
             method: 'PATCH',
-            headers: { 'Content-Type': 'text/markdown' },
+            headers: { 'Content-Type': mimeType },
             body: content
         })
     }
 
+    let _findLogFilePromise = null
+
     async function getOrCreateLogFile() {
-        const localStore = useLocalStore()
-        const profileId = localStore.activeProfileId || 'default'
-        const logFileName = `NovelUp_Logs_${profileId}.json`
+        if (logFileId.value) return logFileId.value
+        if (_findLogFilePromise) return _findLogFilePromise
 
-        if (!rootFolderId.value) await findOrCreateRootFolder()
-        const q = encodeURIComponent(`name='${logFileName}' and '${rootFolderId.value}' in parents and trashed=false`)
-        const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id)`)
-        const data = await res.json()
+        _findLogFilePromise = (async () => {
+            try {
+                const localStore = useLocalStore()
+                const profileId = localStore.activeProfileId || 'default'
+                const logFileName = `NovelUp_Logs_${profileId}.json`
 
-        if (data.files && data.files.length > 0) {
-            return data.files[0].id
-        }
+                if (!rootFolderId.value) await findOrCreateRootFolder()
+                const q = encodeURIComponent(`name='${logFileName}' and '${rootFolderId.value}' in parents and trashed=false`)
+                const res = await fetchWithAuth(`${BASE}/files?q=${q}&fields=files(id)`)
+                const data = await res.json()
 
-        const meta = { name: logFileName, parents: [rootFolderId.value] }
-        const createRes = await fetchWithAuth(`${BASE}/files`, {
-            method: 'POST',
-            body: JSON.stringify(meta)
-        })
-        const created = await createRes.json()
+                if (data.files && data.files.length > 0) {
+                    logFileId.value = data.files[0].id
+                    return logFileId.value
+                }
 
-        await updateLogFile(created.id, [])
-        return created.id
+                const meta = { name: logFileName, parents: [rootFolderId.value] }
+                const createRes = await fetchWithAuth(`${BASE}/files`, {
+                    method: 'POST',
+                    body: JSON.stringify(meta)
+                })
+                const created = await createRes.json()
+
+                logFileId.value = created.id
+                await updateLogFile(created.id, [])
+                return created.id
+            } finally {
+                _findLogFilePromise = null
+            }
+        })()
+
+        return _findLogFilePromise
     }
 
     async function readLogFile(fileId) {
@@ -290,13 +304,22 @@ export const useDriveApi = defineStore('drive-api', () => {
 
     async function updateLogFile(fileId, logs) {
         const meta = { mimeType: 'application/json' }
-        const form = new FormData()
-        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
-        form.append('file', new Blob([JSON.stringify(logs)], { type: 'application/json' }))
+        const content = JSON.stringify(logs)
+        const { body, boundary } = buildMultipartRelatedBody(meta, content, 'application/json')
+
         await fetchWithAuth(`${UPLOAD_BASE}/files/${fileId}?uploadType=multipart`, {
             method: 'PATCH',
-            body: form
+            headers: {
+                'Content-Type': `multipart/related; boundary=${boundary}`
+            },
+            body: body
         })
+    }
+
+    // 계정 전환 및 로그아웃 시 캐시 초기화
+    function resetStore() {
+        rootFolderId.value = null
+        logFileId.value = null
     }
 
     return {
@@ -306,17 +329,16 @@ export const useDriveApi = defineStore('drive-api', () => {
         getCloudNovels,
         getCloudFiles,
         getFileContent,
-        createCloudNovel,
-        updateCloudNovelName,
-        deleteCloudFile,
         createCloudFolder,
+        updateCloudItemName,
+        deleteCloudFile,
         createCloudFile,
-        updateCloudFolderData,
         updateCloudFileMultipart,
         moveCloudFile,
         updateCloudFileMedia,
         getOrCreateLogFile,
         readLogFile,
-        updateLogFile
+        updateLogFile,
+        resetStore
     }
 })

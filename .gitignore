@@ -34,3 +34,4 @@ todo-list
 # Vercel
 .vercel
 .env*.local
+.vercel

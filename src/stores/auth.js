@@ -5,6 +5,7 @@ import { useNovelsStore } from './novels'
 import { useLogStore } from './logStore'
 import { useSyncQueueStore } from './syncQueue'
 import { usePaneStore } from './pane'
+import { useDriveApi } from './drive-api'
 import { hashPin } from '../utils/crypto'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -256,11 +257,13 @@ export const useAuthStore = defineStore('auth', () => {
         const novelsStore = useNovelsStore()
         const logStore = useLogStore()
         const paneStore = usePaneStore()
+        const driveApi = useDriveApi()
 
         localStore.unmountUserDatabase() // 마스터 키 (PIN) 증발
         novelsStore.resetStore() // UI 목록 누수 방지
         logStore.resetLogs() // 이전 사용자 로그 누수 방지
         paneStore.resetPanes() // 🔄 이전 사용자 에디터 완전 초기화
+        driveApi.resetStore() // API 캐시(루트 폴더 ID 등) 초기화
 
         // 토큰 날림 방지: 토큰도 휘발시킬지 선택. ITP 방어를 위해 세션 토큰은 비움
         accessToken.value = null
@@ -311,6 +314,9 @@ export const useAuthStore = defineStore('auth', () => {
 
         const logStore = useLogStore()
         logStore.resetLogs()
+
+        const driveApi = useDriveApi()
+        driveApi.resetStore()
 
         window.location.reload()
     }
