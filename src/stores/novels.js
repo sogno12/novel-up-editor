@@ -462,7 +462,11 @@ export const useNovelsStore = defineStore('novels', () => {
             enqueue(fileId)
         }
 
-        if (f) f.name = finalName
+        const f = files.value.find(item => item.id === fileId)
+        if (f) {
+            f.name = finalName
+            f.syncStatus = syncStatus.local_unsynced
+        }
         files.value = [...files.value].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
     }
 
@@ -798,6 +802,8 @@ export const useNovelsStore = defineStore('novels', () => {
             if (dbFile) {
                 file.novelId = dbFile.novelId
                 file.chapterId = dbFile.chapterId
+                if (dbFile.name !== undefined) file.name = dbFile.name
+                if (dbFile.isFolder !== undefined) file.isFolder = dbFile.isFolder
                 // 내용물이 있다면 덮어쓰기 (없을 수도 있음)
                 if (dbFile.content !== undefined) file.content = dbFile.content
             }

@@ -133,22 +133,6 @@
         </span>
       </button>
 
-      <!-- 저장 버튼 -->
-      <button class="btn btn-primary save-btn" @click="pane.saveFile()"
-        :disabled="!pane.currentFile || pane.saveStatus === 'saving' || isLocked"
-        :class="{ 'is-saving': pane.saveStatus === 'saving' }">
-        <span v-if="pane.saveStatus === 'saving'" class="spin save-spin">⟳</span>
-        <span v-else>💾</span>
-        <span class="save-label">{{ pane.saveStatus === 'saving' ? '저장 중' : '저장' }}</span>
-      </button>
-
-      <!-- 동기화 버튼 -->
-      <button v-if="pane.currentFile && pane.currentFile.syncStatus !== syncStatus.synced"
-        class="btn btn-secondary sync-pane-btn" @click="triggerSyncAction"
-        :title="getSyncTitle(pane.currentFile.syncStatus)">
-        {{ getSyncIcon(pane.currentFile.syncStatus) }}
-      </button>
-
       <!-- 분할 닫기 버튼 -->
       <button v-if="splitMode && closable" class="btn-icon close-btn" @click.stop="$emit('close')"
         title="패널 닫기">✕</button>

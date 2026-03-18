@@ -116,6 +116,7 @@ defineExpose({ selectNovel })
     position: relative;
     border-bottom: 1px solid var(--border-soft);
     flex-shrink: 0;
+    max-width: 100%;
 }
 
 .novel-selector-row {
@@ -123,10 +124,12 @@ defineExpose({ selectNovel })
     align-items: center;
     gap: 4px;
     padding: 4px 8px 4px 0;
+    max-width: 100%;
 }
 
 .novel-dropdown {
-    flex: 1;
+    flex: 1 1 0px;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -145,7 +148,8 @@ defineExpose({ selectNovel })
 }
 
 .novel-current-name {
-    flex: 1;
+    flex: 1 1 0px;
+    min-width: 0;
     font-size: 13px;
     font-weight: 600;
     color: var(--accent-soft);
