@@ -128,7 +128,7 @@ export const useDriveApi = defineStore('drive-api', () => {
         while (foldersToSearch.length > 0) {
             const chunk = foldersToSearch.splice(0, 30)
             const parentQuery = chunk.map(id => `'${id}' in parents`).join(' or ')
-            const q = encodeURIComponent(`(${parentQuery}) and (mimeType='application/vnd.google-apps.folder' or name contains '.md' or name contains '.json') and trashed=false`)
+            const q = encodeURIComponent(`(${parentQuery}) and (mimeType='application/vnd.google-apps.folder' or mimeType='text/markdown' or mimeType='application/json' or mimeType='text/plain' or name contains '.md' or name contains '.json') and trashed=false`)
 
             let pageToken = null
             let fetchedItems = []
