@@ -197,8 +197,10 @@
 <script setup>
 import { computed } from 'vue'
 import { useSettingsStore } from '../stores/settings'
+import { useDriveApi } from '../stores/drive-api'
 
 const settings = useSettingsStore()
+const drive = useDriveApi()
 const emit = defineEmits(['close'])
 const folderName = computed(() => import.meta.env.VITE_DRIVE_FOLDER_NAME || 'NovelUp')
 
