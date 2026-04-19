@@ -45,7 +45,7 @@
                 @dragover.prevent="onFolderDragOver($event, folder.id)"
                 @dragleave="onFolderDragLeave($event, folder.id)" @drop.prevent="onDropToFolder($event, folder.id)">
                 <span class="folder-icon">{{ openFolders[folder.id] ? '📂' : '📁' }}</span>
-                <span class="folder-name">{{ folder.name }} [D:{{ folder.syncStatus }}]</span>
+                <span class="folder-name">{{ folder.name }}</span>
                 <span class="folder-count">({{ getFilesByFolder(folder.id).length }})</span>
                 <div class="folder-actions" @click.stop>
                     <button class="btn-icon folder-btn" @click.stop="startRename(folder)" title="이름 수정">✎</button>
@@ -71,8 +71,7 @@
                                 class="file-rename-input" @keyup.enter="commitRename(file)" @keyup.esc="cancelRename" />
                             <select v-model="renameFolderDraft" class="folder-select" @mousedown.stop>
                                 <option :value="null">— 최상단 (분류없음) —</option>
-                                <option v-for="f in visibleFolders" :key="f.id" :value="f.id">{{ f.name }}[D:{{
-                                    f.syncStatus }}]</option>
+                                <option v-for="f in visibleFolders" :key="f.id" :value="f.id">{{ f.name }}</option>
                             </select>
                             <button class="btn-icon rename-ok" @mousedown.prevent="commitRename(file)"
                                 title="확인">✔</button>
@@ -80,7 +79,7 @@
                                 title="취소">✕</button>
                         </div>
                     </template>
-                    <span v-else class="file-name">{{ displayName(file.name) }}[D:{{ file.syncStatus }}]</span>
+                    <span v-else class="file-name">{{ displayName(file.name) }}</span>
                     <span v-if="file.syncStatus && file.syncStatus !== syncStatus.synced" class="sync-badge"
                         :class="'status-' + file.syncStatus" @click.stop="$emit('sync-action', file)"
                         :title="getSyncTitle(file.syncStatus)">
@@ -122,7 +121,7 @@
                     <button class="btn-icon rename-cancel" @mousedown.prevent="cancelRename" title="취소">✕</button>
                 </div>
             </template>
-            <span v-else class="file-name">{{ displayName(file.name) }} [D:{{ file.syncStatus }}]</span>
+            <span v-else class="file-name">{{ displayName(file.name) }}</span>
             <span v-if="file.syncStatus && file.syncStatus !== syncStatus.synced" class="sync-badge"
                 :class="'status-' + file.syncStatus" @click.stop="$emit('sync-action', file)"
                 :title="getSyncTitle(file.syncStatus)">

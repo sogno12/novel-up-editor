@@ -25,7 +25,7 @@
                 @dragover.prevent="onFolderDragOver($event, folder.id)"
                 @dragleave="onFolderDragLeave($event, folder.id)" @drop.prevent="onDropToFolder($event, folder.id)">
                 <span class="folder-icon">{{ openFolders[folder.id] ? '📂' : '📁' }}</span>
-                <span class="folder-name">{{ folder.name }} [D:{{ folder.syncStatus }}]</span>
+                <span class="folder-name">{{ folder.name }}</span>
                 <div class="folder-actions" @click.stop>
                     <button class="btn-icon folder-btn" @click.stop="startRename(folder)" title="이름 수정">✎</button>
                     <button v-if="!pane.isMobile" class="btn-icon folder-btn delete-btn"
@@ -50,8 +50,7 @@
                                 class="file-rename-input" @keyup.enter="commitRename(file)" @keyup.esc="cancelRename" />
                             <select v-model="renameFolderDraft" class="folder-select" @mousedown.stop>
                                 <option :value="null">— 루트 (분류없음) —</option>
-                                <option v-for="f in visibleSettingFolders" :key="f.id" :value="f.id">{{ f.name }} [D:{{
-                                    f.syncStatus }}]
+                                <option v-for="f in visibleSettingFolders" :key="f.id" :value="f.id">{{ f.name }}
                                 </option>
                             </select>
                             <button class="btn-icon rename-ok" @mousedown.prevent="commitRename(file)"
@@ -60,7 +59,7 @@
                                 title="취소">✕</button>
                         </div>
                     </template>
-                    <span v-else class="file-name">{{ displayName(file.name) }} [D:{{ file.syncStatus }}]</span>
+                    <span v-else class="file-name">{{ displayName(file.name) }}</span>
                     <span v-if="file.syncStatus === 'conflict' || file.syncStatus === 'remote_newer_moved'"
                         class="sync-badge status-conflict" @click.stop="$emit('sync-action', file)" title="충돌">⚠️</span>
                     <button v-if="!pane.isMobile && renamingId !== file.id" class="btn-icon file-rename"
@@ -92,14 +91,13 @@
                         @keyup.enter="commitRename(file)" @keyup.esc="cancelRename" />
                     <select v-model="renameFolderDraft" class="folder-select" @mousedown.stop>
                         <option :value="null">— 루트 (분류없음) —</option>
-                        <option v-for="f in visibleSettingFolders" :key="f.id" :value="f.id">{{ f.name }} [D:{{
-                            f.syncStatus }}]</option>
+                        <option v-for="f in visibleSettingFolders" :key="f.id" :value="f.id">{{ f.name }}</option>
                     </select>
                     <button class="btn-icon rename-ok" @mousedown.prevent="commitRename(file)" title="확인">✔</button>
                     <button class="btn-icon rename-cancel" @mousedown.prevent="cancelRename" title="취소">✕</button>
                 </div>
             </template>
-            <span v-else class="file-name">{{ displayName(file.name) }} [D:{{ file.syncStatus }}]</span>
+            <span v-else class="file-name">{{ displayName(file.name) }}</span>
             <span v-if="file.syncStatus === 'conflict' || file.syncStatus === 'remote_newer_moved'"
                 class="sync-badge status-conflict" @click.stop="$emit('sync-action', file)" title="충돌">⚠️</span>
             <button v-if="!pane.isMobile && renamingId !== file.id" class="btn-icon file-rename"
