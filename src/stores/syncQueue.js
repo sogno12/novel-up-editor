@@ -103,10 +103,13 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
     // 개별 파일 처리 로직 (Decryption & ID Swapping)
     async function handleUpload(fileId, novelsStore) {
         console.log(`[SyncQueue] Handling upload for ${fileId}`)
+
+        let file = null;
+        let isNovel = false;
+
         try {
             const localStore = useLocalStore()
-            let file = await localStore.getFileLocal(fileId)
-            let isNovel = false
+            file = await localStore.getFileLocal(fileId)
 
             if (!file) {
                 const novels = await localStore.getNovelsLocal() || []
@@ -159,21 +162,49 @@ export const useSyncQueueStore = defineStore('syncQueue', () => {
         } catch (e) {
             console.error(`[SyncQueue] Failed to process ${fileId}:`, e)
 
-            // 🚨 [에러 핸들링] 401 Token Expired 감지 시, 큐 루프 즉시 정지 및 갱신 UI 트리거
-            if (e.message && (e.message.includes('401') || e.message.includes('TOKEN_EXPIRED') || e.message.includes('동기화 로그인'))) {
-                console.warn('[SyncQueue] 401 Unauthorized 감지. 갱신 UI(TokenExpiredModal) 호출을 위해 auth.isExpired = true 설정')
+            const errorMessage = e.message ? e.message.toLowerCase() : '';
 
-                // 실패한 파일은 큐의 가장 앞에 다시 배치하여 재승인 직후 우선 처리되게 보장
+            // 🚨 1. 401 Token Expired 감지
+            if (errorMessage.includes('401') || errorMessage.includes('token_expired') || errorMessage.includes('동기화 로그인')) {
+                console.warn('[SyncQueue] 401 Unauthorized 감지. 갱신 UI 호출을 위해 auth.isExpired = true 설정')
                 if (!queue.value.includes(fileId)) queue.value.unshift(fileId)
                 isSyncing.value = false
-
-                return false // 🚨 false를 리턴하여 processQueue의 상위 루프(then 체인)가 즉시 무한루프를 끊도록 강제함
+                return false // 루프 즉시 정지
             }
 
-            // 🔒 [수동 모드] 실패한 파일을 큐에 남겨두되, 자동 재시도하지 않음
+            // 🟢 2. 404 Not Found 감지 (클라우드에 파일이 없는 경우)
+            if (errorMessage.includes('404') || e.status === 404 || errorMessage.includes('not found')) {
+                console.warn(`[SyncQueue] 404 감지됨: ${file.name} (${file.syncStatus})`);
+
+                try {
+                    // 삭제 대기 중이었는데 404가 떴다면? -> 이미 지워진 것이므로 성공으로 간주
+                    if (file.syncStatus === syncStatus.pending_delete) {
+                        console.log(`[SyncQueue] 이미 클라우드에서 삭제된 파일입니다. 성공 처리합니다.`);
+                        // 로컬 DB 및 스토어에서 파일 제거 로직 호출 (이미 deleteFileDirect 내부에서 실패했으므로 여기서 마무리)
+                        // 예: await localStore.deleteFileLocal(file.id);
+                        return true;
+                    }
+
+                    // 일반 업로드(수정)나 이동 중이었는데 404가 떴다면? -> 새로 생성(Create)으로 전환
+                    console.log(`[SyncQueue] 클라우드에 파일이 없습니다. 새로 생성을 시도합니다.`);
+
+                    // 상태를 강제로 로컬 미동기화로 변경하여 신규 생성 취급
+                    file.syncStatus = syncStatus.local_unsynced;
+
+                    // 💡 novelsStore.pushFile에 강제 생성 플래그(forceCreate: true)를 전달하도록 호출
+                    await novelsStore.pushFile(file, true, { forceCreate: true });
+                    return true; // 새로 생성 성공 시 큐 다음으로 진행
+
+                } catch (retryError) {
+                    console.error(`[SyncQueue] 404 폴백(Create) 시도 중 실패:`, retryError);
+                    // 실패 시 아래 공통 실패 로직으로 넘어가도록 둠
+                }
+            }
+
+            // 🔒 3. 기타 에러: 실패한 파일을 큐의 맨 뒤에 남겨둠 (수동 모드이므로 무한 루프 방지)
             if (!queue.value.includes(fileId)) queue.value.push(fileId)
 
-            return true // 임시 에러이므로 다른 파일 개별 업로드는 계속 진행되어야 함
+            return true // 다른 파일 개별 업로드는 계속 진행되어야 함
         }
     }
 

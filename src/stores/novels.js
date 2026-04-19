@@ -772,8 +772,8 @@ export const useNovelsStore = defineStore('novels', () => {
         enqueue(novelId)
     }
 
-    // (명시적 통신) ☁️⬆️ 로컬 변경분을 구글 드라이브로 업로드 (Push)
-    async function pushFile(file, skipLogUpload = false) {
+    // (명시적 통신) ⬆️ 로컬 변경분을 구글 드라이브로 업로드 (Push)
+    async function pushFile(file, skipLogUpload = false, options = {}) {
 
         // 🚨 동일 파일에 대한 동시 다발적 Push(예: 부모 폴더 연쇄 Push)로 인한 중복 생성 방지 Lock
         if (_pushPromises.has(file.id)) {
@@ -781,7 +781,7 @@ export const useNovelsStore = defineStore('novels', () => {
             return
         }
 
-        const promise = _doPushFile(file, skipLogUpload)
+        const promise = _doPushFile(file, skipLogUpload, options)
         _pushPromises.set(file.id, promise)
         try {
             await promise
@@ -792,7 +792,7 @@ export const useNovelsStore = defineStore('novels', () => {
         }
     }
 
-    async function _doPushFile(file, skipLogUpload) {
+    async function _doPushFile(file, skipLogUpload, options = {}) {
         try {
             const localStore = useLocalStore()
 
@@ -822,8 +822,12 @@ export const useNovelsStore = defineStore('novels', () => {
                 }
             }
 
-            // 새로운 폴더 혹은 파일인지 확인 (일원화된 ID 체계)
-            if (file.id.startsWith(LOCAL_SATRT_WITH)) {
+            // 새로운 폴더 혹은 파일(일원화된 ID 체계) 이거나 강제 생성(forceCreate) 옵션이 켜져있을 때 신규 생성 로직 탑승
+            if (file.id.startsWith(LOCAL_SATRT_WITH) || options.forceCreate) {
+
+                if (options.forceCreate) {
+                    console.warn(`[Drive] 404 폴백 (forceCreate): 클라우드에 없는 파일(${file.id})을 새로 생성합니다.`);
+                }
 
                 // 🚨 폴더 생성 로직 분기
                 if (file.isFolder) {
@@ -951,6 +955,7 @@ export const useNovelsStore = defineStore('novels', () => {
                 }
             }
 
+            // 공통 후처리
             file.content = freshContent
             file.syncStatus = syncStatus.synced
             file.localModified = Date.now()

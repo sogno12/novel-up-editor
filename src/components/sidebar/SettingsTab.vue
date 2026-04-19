@@ -28,8 +28,9 @@
                 <span class="folder-name">{{ folder.name }} [D:{{ folder.syncStatus }}]</span>
                 <div class="folder-actions" @click.stop>
                     <button class="btn-icon folder-btn" @click.stop="startRename(folder)" title="이름 수정">✎</button>
-                    <button class="btn-icon folder-btn delete-btn" @click.stop="$emit('delete-file', folder)"
-                        :disabled="isDeletingId === folder.id" title="삭제">✕</button>
+                    <button v-if="!pane.isMobile" class="btn-icon folder-btn delete-btn"
+                        @click.stop="$emit('delete-file', folder)" :disabled="isDeletingId === folder.id"
+                        title="삭제">✕</button>
                 </div>
             </div>
             <div class="folder-content" v-show="openFolders[folder.id]"
@@ -62,9 +63,9 @@
                     <span v-else class="file-name">{{ displayName(file.name) }} [D:{{ file.syncStatus }}]</span>
                     <span v-if="file.syncStatus === 'conflict' || file.syncStatus === 'remote_newer_moved'"
                         class="sync-badge status-conflict" @click.stop="$emit('sync-action', file)" title="충돌">⚠️</span>
-                    <button v-if="renamingId !== file.id" class="btn-icon file-rename" @click.stop="startRename(file)"
-                        title="수정">✎</button>
-                    <button v-if="renamingId !== file.id" class="btn-icon file-delete"
+                    <button v-if="!pane.isMobile && renamingId !== file.id" class="btn-icon file-rename"
+                        @click.stop="startRename(file)" title="수정">✎</button>
+                    <button v-if="!pane.isMobile && renamingId !== file.id" class="btn-icon file-delete"
                         @click.stop="$emit('delete-file', file)" :disabled="isDeletingId === file.id"
                         title="삭제">✕</button>
                 </div>
@@ -101,10 +102,10 @@
             <span v-else class="file-name">{{ displayName(file.name) }} [D:{{ file.syncStatus }}]</span>
             <span v-if="file.syncStatus === 'conflict' || file.syncStatus === 'remote_newer_moved'"
                 class="sync-badge status-conflict" @click.stop="$emit('sync-action', file)" title="충돌">⚠️</span>
-            <button v-if="renamingId !== file.id" class="btn-icon file-rename" @click.stop="startRename(file)"
-                title="수정">✎</button>
-            <button v-if="renamingId !== file.id" class="btn-icon file-delete" @click.stop="$emit('delete-file', file)"
-                :disabled="isDeletingId === file.id" title="삭제">✕</button>
+            <button v-if="!pane.isMobile && renamingId !== file.id" class="btn-icon file-rename"
+                @click.stop="startRename(file)" title="수정">✎</button>
+            <button v-if="!pane.isMobile && renamingId !== file.id" class="btn-icon file-delete"
+                @click.stop="$emit('delete-file', file)" :disabled="isDeletingId === file.id" title="삭제">✕</button>
         </div>
 
         <div v-if="visibleSettingFolders.length === 0 && uncategorizedSettingsFiles.length === 0" class="sidebar-empty">
