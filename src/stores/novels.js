@@ -42,6 +42,40 @@ export const useNovelsStore = defineStore('novels', () => {
         return LOCAL_SATRT_WITH + Date.now() + '_' + Math.floor(Math.random() * 1000000)
     }
 
+    async function normalizeSettingFlags(allFiles, localStore = null) {
+        const settingFolderIds = new Set()
+        const folders = allFiles.filter(f => f.isFolder)
+
+        for (const folder of folders) {
+            if (folder.name === SETTINGS_FOLDER_NAME || folder.isSetting || folder.isSettingFolder) {
+                settingFolderIds.add(folder.id)
+            }
+        }
+
+        let changed = true
+        while (changed) {
+            changed = false
+            for (const folder of folders) {
+                if (!settingFolderIds.has(folder.id) && folder.chapterId && settingFolderIds.has(folder.chapterId)) {
+                    settingFolderIds.add(folder.id)
+                    changed = true
+                }
+            }
+        }
+
+        for (const item of allFiles) {
+            if (!item.isSetting && item.chapterId && settingFolderIds.has(item.chapterId)) {
+                item.isSetting = true
+                if (item.isFolder) item.isSettingFolder = true
+                if (localStore) {
+                    await localStore.saveFileLocal(item)
+                }
+            }
+        }
+
+        return settingFolderIds
+    }
+
     // findOrCreateRootFolder는 driveApi 내부로 이동되었습니다.
 
     // 오프라인 퍼스트 소설 목록 로딩 (로컬 DB 전용)
@@ -225,6 +259,9 @@ export const useNovelsStore = defineStore('novels', () => {
             files.value = uiFiles
 
             if (!navigator.onLine) {
+                // [FIX] 오프라인 상태에서도 _Settings 하위 항목을 isSetting=true로 보정
+                await normalizeSettingFlags(uiFiles, localStore)
+
                 // 🔍 [DEBUG] 오프라인 모드 시 파일 현황
                 const settingsCount = uiFiles.filter(f => f.isSetting).length
                 console.log(`[listFiles OFFLINE] novelId=${id}, total=${uiFiles.length}, settings=${settingsCount}`)
@@ -345,7 +382,11 @@ export const useNovelsStore = defineStore('novels', () => {
             console.log(`  설정파일(offline잔존): ${settingsInOffline.length}개 →`, settingsInOffline.map(f => `${f.name}(${f.id.slice(0, 8)}...)`))
             console.log(`  mergedIds 크기: ${mergedIds.size}개`)
 
-            files.value = [...updatedUiFiles, ...updatedFolders, ...offlineCreatedFiles].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+            const mergedItems = [...updatedUiFiles, ...updatedFolders, ...offlineCreatedFiles]
+
+            await normalizeSettingFlags(mergedItems, localStore)
+
+            files.value = mergedItems.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
             console.log(`  최종 files.value: ${files.value.length}개 (설정: ${files.value.filter(f => f.isSetting).length}개)`)
 
         } catch (e) {
@@ -378,6 +419,7 @@ export const useNovelsStore = defineStore('novels', () => {
             novelId: newFolder.id,
             name: SETTINGS_FOLDER_NAME,
             isFolder: true,
+            isSetting: true,
             isSettingFolder: true,
             localModified: Date.now()
         }

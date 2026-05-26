@@ -211,12 +211,16 @@ const visibleSettingFolders = computed(() =>
     novels.files.filter(f => f.isFolder && f.isSetting && f.name !== '_Settings')
 )
 
+const rootSettingsFolderId = computed(() =>
+    novels.files.find(f => f.isFolder && f.isSetting && f.name === '_Settings')?.id || null
+)
+
 function getSettingFilesByFolder(folderId) {
     return novels.files.filter(f => !f.isFolder && f.isSetting && f.chapterId === folderId)
 }
 
 const uncategorizedSettingsFiles = computed(() =>
-    novels.files.filter(f => !f.isFolder && f.isSetting && !f.chapterId)
+    novels.files.filter(f => !f.isFolder && f.isSetting && (!f.chapterId || f.chapterId === rootSettingsFolderId.value))
 )
 
 function toggleFolder(folderId) {
