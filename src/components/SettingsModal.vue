@@ -187,7 +187,10 @@
         </div>
       </div>
 
-      <div class="modal-footer">
+      <div class="modal-footer" style="justify-content: space-between; align-items: center;">
+        <span class="app-version" @click="handleVersionClick" :class="{ 'egg-active': isEggActive }" title="버전 정보">
+          v1.0.3 {{ isEggActive ? '✨' : '' }}
+        </span>
         <button class="btn btn-ghost" @click="emit('close')">닫기</button>
       </div>
     </div>
@@ -195,7 +198,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { useDriveApi } from '../stores/drive-api'
 
@@ -240,6 +243,20 @@ function resetCustomColors() {
       '--border': '#2a2a45',
     }
     settings.setCustomColor(key, darkDefaults[key])
+  }
+}
+
+// ─── 설정 모달 이스터에그 (MLP) ───
+const clickCount = ref(0)
+const isEggActive = ref(false)
+
+function handleVersionClick() {
+  if (isEggActive.value) return
+  clickCount.value++
+  if (clickCount.value >= 5) {
+    isEggActive.value = true
+    alert("🎉 항상 Sogno와 함께 멋진 이야기를 만들어가 주셔서 감사합니다!\n당신의 모든 글쓰기를 응원하는 마음을 담아, 마법 지팡이를 드립니다.")
+    document.body.classList.add('magic-cursor-egg')
   }
 }
 </script>
@@ -576,5 +593,33 @@ input:checked+.slider:before {
 .disabled-item {
   opacity: 0.5;
   pointer-events: none;
+}
+
+.app-version {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: monospace;
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.app-version:hover {
+  background: var(--bg-hover);
+}
+
+.app-version.egg-active {
+  color: var(--accent);
+  font-weight: bold;
+}
+</style>
+
+<style>
+/* 전역 이스터에그 스타일 (마법 지팡이 커서) */
+body.magic-cursor-egg,
+body.magic-cursor-egg * {
+  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><text y='20' font-size='20'>🪄</text></svg>"), auto !important;
 }
 </style>

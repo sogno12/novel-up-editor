@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { getRandomLoadingMessage } from '../utils/loadingMessages'
 
 export const useUiStore = defineStore('ui', () => {
     // Shared state
@@ -51,11 +52,18 @@ export const useUiStore = defineStore('ui', () => {
     }
 
     // --- Loading ---
-    function showLoading(msg = '데이터를 처리하는 중...') {
+    function showLoading(msg = null) {
         // Clear any existing timeouts to avoid double calls
         if (_showTimeout) clearTimeout(_showTimeout)
 
-        message.value = msg
+        if (!msg || msg === '데이터를 처리하는 중...') {
+            message.value = getRandomLoadingMessage('load')
+        } else if (msg.includes('동기화') || msg.includes('클라우드')) {
+            message.value = getRandomLoadingMessage('sync')
+        } else {
+            message.value = msg
+        }
+
         title.value = ''
 
         _showTimeout = setTimeout(() => {

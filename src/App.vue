@@ -2,7 +2,7 @@
   <!-- 로딩 화면 (Booting) -->
   <div v-if="auth.viewState === 'booting'"
     style="display: flex; align-items: center; justify-content: center; height: 100dvh; background: var(--bg-base); color: var(--text-main);">
-    <p>시스템을 초기화하는 중...</p>
+    <p>{{ bootMessage }}</p>
   </div>
 
   <!-- 프로필 선택 화면 -->
@@ -48,6 +48,7 @@ import { useLogStore } from './stores/logStore'
 import { useLocalStore } from './stores/local'
 import { useSyncQueueStore } from './stores/syncQueue'
 import { useUiStore } from './stores/uiStore'
+import { getRandomLoadingMessage } from './utils/loadingMessages'
 
 import LoginScreen from './components/LoginScreen.vue'
 import ProfileSelectionScreen from './components/ProfileSelectionScreen.vue'
@@ -74,6 +75,7 @@ useAutoLock() // 자동 잠금 리스너 활성화
 
 const showSettings = ref(false)
 const showLogDashboard = ref(false)
+const bootMessage = ref(getRandomLoadingMessage('boot'))
 
 // 앱 최초 진입 로직
 onMounted(async () => {

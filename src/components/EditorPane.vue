@@ -4,8 +4,23 @@
     <!-- 파일 로딩 오버레이 -->
     <div class="loading-overlay" v-if="pane.isLoadingFile">
       <span class="spin loading-icon">⟳</span>
-      <span class="loading-text">불러오는 중...</span>
+      <span class="loading-text">{{ loadingMessage }}</span>
     </div>
+
+    <!-- 대량 삭제 위로 토스트 이스터에그 -->
+    <Transition name="toast-fade">
+      <div v-if="showDeletionToast" class="floating-toast">
+        🗑️ 삭제도 중요한 글쓰기 과정이죠! 더 멋진 문장을 위한 여백이 생겼네요.
+      </div>
+    </Transition>
+
+    <!-- 작가의 벽 방지 (유령) -->
+    <Transition name="ghost-fade">
+      <div v-if="showWritersBlockGhost" class="writers-block-ghost">
+        <div class="ghost-speech">조급해하지 마세요. 위대한 이야기는 숙성되는 중이니까요!</div>
+        <span class="ghost-icon">👻</span>
+      </div>
+    </Transition>
 
     <!-- Toolbar -->
     <div class="pane-toolbar" v-if="pane.currentFile">
@@ -223,6 +238,14 @@
       </div>
       <div class="status-divider">|</div>
 
+      <!-- Night Owl -->
+      <template v-if="isNightOwl">
+        <div class="status-item night-owl-item" :title="nightOwlMsg">
+          🦉☕
+        </div>
+        <div class="status-divider">|</div>
+      </template>
+
       <!-- Character counts -->
       <div class="status-item">
         <span class="desktop-only text-muted" style="margin-right:4px;">공백 포함</span><strong>{{
@@ -230,9 +253,16 @@
         }}</strong>자
       </div>
       <div class="status-divider">|</div>
-      <div class="status-item">
+      <div class="status-item" style="position: relative;">
         <span class="desktop-only text-muted" style="margin-right:4px;">공백 제외</span><strong>{{
           charCountNoSpace.toLocaleString() }}</strong>자
+
+        <!-- Confetti Animation -->
+        <Transition name="confetti-pop">
+          <div v-if="showConfetti" class="confetti-popup">
+            <span class="confetti-icon">🎉</span> {{ confettiMsg }}
+          </div>
+        </Transition>
       </div>
     </div>
   </div>
@@ -246,6 +276,8 @@ import { useNovelsStore, syncStatus } from '../stores/novels'
 import { useLogStore } from '../stores/logStore'
 import { useUiStore } from '../stores/uiStore'
 import { usePaneStore } from '../stores/pane'
+import { useSettingsStore } from '../stores/settings'
+import { getRandomLoadingMessage } from '../utils/loadingMessages'
 
 marked.setOptions({ breaks: true, gfm: true })
 
@@ -262,7 +294,18 @@ const novels = useNovelsStore()
 const logStore = useLogStore()
 const ui = useUiStore()
 const storePane = usePaneStore()
+const settings = useSettingsStore()
+
 const isLocked = computed(() => novels.isLoading || novels.isLoadingFiles || props.pane.isLoadingFile)
+
+// ─── 올빼미 심야 집필 이스터에그 (MLP) ───
+const nightOwlMsg = ref("이 늦은 시간까지 깨어계시다니... 오늘의 영감은 특별하겠네요! 🦉☕")
+const isNightOwl = computed(() => {
+  const hour = new Date().getHours() // 0~23
+  const isLateNight = hour >= 0 && hour < 5 // 0시부터 4시 59분까지
+  const isDarkTheme = settings.theme === 'dark' || settings.theme === 'custom'
+  return isLateNight && isDarkTheme
+})
 
 // ─── 드롭다운 메뉴 밖 클릭 감지 ───
 const showTextMenu = ref(false)
@@ -344,6 +387,7 @@ function scrollToBottom() {
 const isPreview = ref(false)
 const scrollRef = ref(null)
 const textareaRef = ref(null)
+const loadingMessage = ref(getRandomLoadingMessage('load'))
 
 const renderedHtml = computed(() => {
   if (!props.pane.content) return ''
@@ -418,12 +462,23 @@ function resizeTextarea() {
 }
 
 // 외부에서 content가 바뀔 때(파일 열기 등) textarea 동기화 + 리사이즈
-watch(() => props.pane.content, (val) => {
-  if (textareaRef.value && textareaRef.value.value !== val) {
-    textareaRef.value.value = val
+watch(() => props.pane.content, (newVal, oldVal) => {
+  if (textareaRef.value && textareaRef.value.value !== newVal) {
+    textareaRef.value.value = newVal
   }
   if (!isPreview.value) nextTick(resizeTextarea)
+
+  // 대량 삭제 위로 토스트 (100자 이상 연속/드래그 후 삭제)
+  if (!props.pane.isLoadingFile && oldVal && newVal) {
+    const diff = oldVal.length - newVal.length
+    if (diff > 100) {
+      showDeletionToast.value = true
+      setTimeout(() => { showDeletionToast.value = false }, 3500)
+    }
+  }
 })
+
+const showDeletionToast = ref(false)
 
 // 편집모드로 전환 시 리사이즈
 watch(isPreview, (preview) => {
@@ -524,6 +579,39 @@ const fontVar = computed(() => FONTS[props.pane.fontFamily] || FONTS.serif)
 const charCount = computed(() => (props.pane.content || '').length)
 const charCountNoSpace = computed(() => (props.pane.content || '').replace(/\s/g, '').length)
 
+// ─── 미니 폭죽 이스터에그 (MLP) ───
+const showConfetti = ref(false)
+const confettiMsg = ref('')
+
+watch(charCountNoSpace, (newCount, oldCount) => {
+  // 5000자 단위 달성 시 축하! (처음 돌파 시)
+  const milestone = 5000
+  if (newCount > oldCount && newCount > 0 && Math.floor(newCount / milestone) > Math.floor(oldCount / milestone)) {
+    confettiMsg.value = `${(Math.floor(newCount / milestone) * milestone).toLocaleString()}자 돌파! 대단해요!`
+    showConfetti.value = true
+    setTimeout(() => { showConfetti.value = false }, 4000)
+  }
+})
+
+// ─── 작가의 벽(Writer's Block) 방지 이스터에그 (MLP) ───
+const showWritersBlockGhost = ref(false)
+let writersBlockTimer = null
+
+watch(() => props.pane.content, () => {
+  showWritersBlockGhost.value = false
+  if (writersBlockTimer) clearTimeout(writersBlockTimer)
+
+  if (charCountNoSpace.value < 20 && !props.pane.isLoadingFile && props.pane.currentFile) {
+    writersBlockTimer = setTimeout(() => {
+      showWritersBlockGhost.value = true
+    }, 60000) // 1분 동안 수정사항 없으면 응원 유령 등장
+  }
+})
+
+onBeforeUnmount(() => {
+  if (writersBlockTimer) clearTimeout(writersBlockTimer)
+})
+
 // ─── 로그 세션 관리 ───
 const currentSession = ref({
   openedAt: null,
@@ -549,6 +637,7 @@ function initSession(content) {
 // 파일이 불려왔을 때 세션 초기화 (로딩 완료 시 스크롤 리셋)
 watch(() => props.pane.isLoadingFile, (isLoading) => {
   if (isLoading) {
+    loadingMessage.value = getRandomLoadingMessage('load')
     // 로딩이 시작될 때 스크롤을 즉시 맨 위로 고정하여,
     // 내용 렌더링 시 resizeTextarea()가 이전 스크롤 값을 복사해가는 문제를 원천 차단
     if (scrollRef.value) scrollRef.value.scrollTop = 0
