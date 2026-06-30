@@ -49,6 +49,10 @@
           <button v-if="selectedNovel" class="custom-plus-btn me-1" @click="openRenameNovelModal" title="소설 이름 변경">
             <v-icon icon="mdi-pencil" size="14" />
           </button>
+          <!-- 내보내기 버튼 추가 -->
+          <button v-if="selectedNovel" class="custom-plus-btn me-1" @click="exportModal = true" title="소설 내보내기">
+            <v-icon icon="mdi-export" size="16" />
+          </button>
           <button class="custom-plus-btn me-1" @click="createNovelModal = true" title="새 소설 만들기">
             <v-icon icon="mdi-plus" size="16" />
           </button>
@@ -385,6 +389,17 @@
                 버전 기록
               </v-btn>
 
+              <!-- 단일 원고 다운로드 버튼 -->
+              <v-btn
+                v-if="activeFile || isTempFileActive"
+                icon="mdi-download"
+                size="small"
+                variant="text"
+                class="me-1"
+                @click="exportSingleFile('left')"
+                title="현재 원고 다운로드 (.md)"
+              />
+
               <!-- 로컬 저장/저장하기 버튼 -->
               <v-btn
                 v-if="!isTempFileActive"
@@ -545,6 +560,17 @@
                 class="me-2"
                 @click="toggleLocalSearch('right')"
                 title="파일 내 찾기 (Ctrl+F)"
+              />
+
+              <!-- 단일 원고 다운로드 버튼 -->
+              <v-btn
+                v-if="activeSecondaryFile || isSecondaryTempFileActive"
+                icon="mdi-download"
+                size="small"
+                variant="text"
+                class="me-2"
+                @click="exportSingleFile('right')"
+                title="현재 원고 다운로드 (.md)"
               />
 
               <!-- 보조 저장 버튼 -->
@@ -903,6 +929,99 @@
         <v-card-actions class="pt-0">
           <v-spacer />
           <v-btn color="primary" variant="elevated" @click="settingsModal = false">설정 완료</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- 소설 내보내기 모달 -->
+    <v-dialog v-model="exportModal" max-width="460">
+      <v-card class="pa-4 rounded-xl" :loading="isExporting">
+        <v-card-title class="text-h6 font-weight-bold pb-2 d-flex align-center">
+          <v-icon icon="mdi-export" class="me-2 text-primary" />
+          소설 내보내기
+        </v-card-title>
+        
+        <v-card-text class="pt-2">
+          <p class="text-caption text-grey mb-4">내보낼 형식을 선택해 주세요. 소설의 전체 데이터가 사용자 PC로 다운로드됩니다.</p>
+          
+          <v-row dense>
+            <!-- 옵션 B: ZIP 압축 백업 -->
+            <v-col cols="12">
+              <v-hover v-slot="{ isHovering, props }">
+                <v-card
+                  v-bind="props"
+                  variant="outlined"
+                  class="pa-4 cursor-pointer rounded-lg mb-3 d-flex align-center transition-all"
+                  :style="isHovering ? { borderColor: 'var(--v-theme-primary)', backgroundColor: 'rgba(156, 39, 176, 0.05)' } : {}"
+                  @click="exportNovelZip"
+                  :disabled="isExporting"
+                >
+                  <v-avatar color="purple-lighten-5" class="me-4" rounded="lg">
+                    <v-icon icon="mdi-folder-zip-outline" color="purple" size="28" />
+                  </v-avatar>
+                  <div class="flex-grow-1">
+                    <h4 class="text-subtitle-2 font-weight-bold">소설 전체 백업 (ZIP)</h4>
+                    <p class="text-caption text-grey">폴더 트리 구조 그대로 모든 마크다운 파일을 압축하여 다운로드합니다.</p>
+                  </div>
+                </v-card>
+              </v-hover>
+            </v-col>
+
+            <!-- 옵션 C: 원고 통합 합본 -->
+            <v-col cols="12">
+              <v-hover v-slot="{ isHovering, props }">
+                <v-card
+                  v-bind="props"
+                  variant="outlined"
+                  class="pa-4 cursor-pointer rounded-lg d-flex align-center transition-all"
+                  :style="isHovering ? { borderColor: 'var(--v-theme-primary)', backgroundColor: 'rgba(156, 39, 176, 0.05)' } : {}"
+                  @click="exportNovelMergedMD"
+                  :disabled="isExporting"
+                >
+                  <v-avatar color="blue-lighten-5" class="me-4" rounded="lg">
+                    <v-icon icon="mdi-file-document-multiple-outline" color="blue" size="28" />
+                  </v-avatar>
+                  <div class="flex-grow-1">
+                    <h4 class="text-subtitle-2 font-weight-bold">원고 통합 합본 추출 (MD)</h4>
+                    <p class="text-caption text-grey">Chapters 내 모든 원고를 순서대로 병합(구분선 및 깊이별 헤더 매핑)하여 하나의 파일로 추출합니다.</p>
+                  </div>
+                </v-card>
+              </v-hover>
+            </v-col>
+
+            <!-- 옵션 D: 챕터별 개별 합본 패키지 -->
+            <v-col cols="12">
+              <v-hover v-slot="{ isHovering, props }">
+                <v-card
+                  v-bind="props"
+                  variant="outlined"
+                  class="pa-4 cursor-pointer rounded-lg d-flex align-center transition-all"
+                  :style="isHovering ? { borderColor: 'var(--v-theme-primary)', backgroundColor: 'rgba(156, 39, 176, 0.05)' } : {}"
+                  @click="exportNovelChaptersZip"
+                  :disabled="isExporting"
+                >
+                  <v-avatar color="teal-lighten-5" class="me-4" rounded="lg">
+                    <v-icon icon="mdi-library-books" color="teal" size="28" />
+                  </v-avatar>
+                  <div class="flex-grow-1">
+                    <h4 class="text-subtitle-2 font-weight-bold">챕터별 합본 패키지 (ZIP)</h4>
+                    <p class="text-caption text-grey">첫 번째 폴더(챕터) 기준으로 각각 병합된 여러 MD 파일들을 한데 묶어 ZIP으로 추출합니다.</p>
+                  </div>
+                </v-card>
+              </v-hover>
+            </v-col>
+          </v-row>
+
+          <!-- 로딩 화면 -->
+          <div v-if="isExporting" class="d-flex flex-column align-center justify-center py-6 mt-2">
+            <v-progress-circular indeterminate color="primary" class="mb-2" />
+            <span class="text-caption font-weight-bold text-primary">파일을 압축하고 빌드하는 중...</span>
+          </div>
+        </v-card-text>
+
+        <v-card-actions class="pt-2">
+          <v-spacer />
+          <v-btn variant="text" :disabled="isExporting" @click="exportModal = false">취소</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -2884,6 +3003,328 @@ function formatDate(dateStr) {
   const d = new Date(dateStr)
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
+
+// === 소설 내보내기 (Export) 기능군 ===
+const exportModal = ref(false)
+const isExporting = ref(false)
+
+// 1. 단일 파일 내보내기 (옵션 A)
+function exportSingleFile(source) {
+  const isLeft = source === 'left'
+  const file = isLeft ? activeFile.value : activeSecondaryFile.value
+  const content = isLeft ? editorContent.value : secondaryContent.value
+  
+  if (!file) {
+    alert('다운로드할 파일이 열려있지 않습니다.')
+    return
+  }
+  
+  const fileName = file.name.endsWith('.md') ? file.name : `${file.name}.md`
+  const blob = new Blob([content || ''], { type: 'text/markdown;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  
+  const link = document.createElement('a')
+  link.href = url
+  link.setAttribute('download', fileName)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+// JSZip CDN 로드 헬퍼
+function loadJSZip() {
+  return new Promise((resolve, reject) => {
+    if (window.JSZip) return resolve(window.JSZip)
+    const script = document.createElement('script')
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+    script.onload = () => resolve(window.JSZip)
+    script.onerror = (e) => reject(new Error('JSZip 라이브러리를 로드하지 못했습니다.'))
+    document.head.appendChild(script)
+  })
+}
+
+// 2. 소설 전체 구조 ZIP 내보내기 (옵션 B)
+async function exportNovelZip() {
+  if (!selectedNovel.value) {
+    alert('내보낼 소설을 선택해 주세요.')
+    return
+  }
+  
+  isExporting.value = true
+  try {
+    const JSZip = await loadJSZip()
+    const zip = new JSZip()
+    
+    // 현재 소설의 모든 노드 가져오기
+    const novelNodes = novelsStore.nodes.filter(n => n.novelId === selectedNovel.value)
+    
+    // 노드 ID 맵을 만들어 부모 관계 추적을 빠르게 함
+    const nodeMap = new Map()
+    novelNodes.forEach(node => nodeMap.set(node.id, node))
+    
+    // 노드의 ZIP 내 경로 계산 함수 (재귀)
+    function getNodePath(node) {
+      const pathSegments = []
+      let current = node
+      while (current) {
+        pathSegments.unshift(current.name)
+        current = current.parentId ? nodeMap.get(current.parentId) : null
+      }
+      return pathSegments.join('/')
+    }
+    
+    // ZIP에 파일 및 폴더 추가
+    for (const node of novelNodes) {
+      const nodePath = getNodePath(node)
+      if (node.isFolder) {
+        // 폴더 노드 생성 (경로 끝에 /를 붙임)
+        zip.folder(nodePath)
+      } else {
+        // 파일 노드 생성 (본문 포함)
+        const fileContent = node.content || ''
+        const fullPath = nodePath.endsWith('.md') ? nodePath : `${nodePath}.md`
+        zip.file(fullPath, fileContent)
+      }
+    }
+    
+    // ZIP 파일 생성 및 다운로드
+    const contentBlob = await zip.generateAsync({ type: 'blob' })
+    const url = URL.createObjectURL(contentBlob)
+    
+    const activeNovel = novelsStore.novels.find(n => n.id === selectedNovel.value)
+    const novelName = activeNovel ? activeNovel.name : '소설_백업'
+    
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `${novelName}_backup.zip`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    
+    exportModal.value = false
+  } catch (err) {
+    console.error('ZIP 내보내기 실패:', err)
+    alert('🚨 ZIP 내보내기 중 오류가 발생했습니다: ' + err.message)
+  } finally {
+    isExporting.value = false
+  }
+}
+
+// 3. 전체 원고 마크다운 합본 내보내기 (옵션 C)
+// 4. 챕터별(첫 번째 폴더 기준) 원고 합본 패키지 내보내기 (옵션 D)
+async function exportNovelChaptersZip() {
+  if (!selectedNovel.value) {
+    alert('내보낼 소설을 선택해 주세요.')
+    return
+  }
+  
+  isExporting.value = true
+  try {
+    const JSZip = await loadJSZip()
+    const zip = new JSZip()
+    
+    const activeNovel = novelsStore.novels.find(n => n.id === selectedNovel.value)
+    const novelName = activeNovel ? activeNovel.name : '소설'
+    
+    const novelNodes = novelsStore.nodes.filter(n => n.novelId === selectedNovel.value)
+    
+    // Chapters 폴더 찾기
+    const chaptersRoot = novelNodes.find(n => !n.parentId && n.isFolder && n.name === 'Chapters')
+    if (!chaptersRoot) {
+      alert("합본을 만들기 위한 'Chapters' 폴더를 찾을 수 없습니다.")
+      return
+    }
+    
+    // DFS용 자식 맵 구축
+    const childrenMap = new Map()
+    novelNodes.forEach(node => {
+      if (node.parentId) {
+        if (!childrenMap.has(node.parentId)) {
+          childrenMap.set(node.parentId, [])
+        }
+        childrenMap.get(node.parentId).push(node)
+      }
+    })
+    
+    // 정렬 (이름순)
+    childrenMap.forEach(list => {
+      list.sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }))
+    })
+    
+    // Chapters의 직속 자식들
+    const topLevelNodes = childrenMap.get(chaptersRoot.id) || []
+    if (topLevelNodes.length === 0) {
+      alert("Chapters 폴더 내에 내보낼 원고나 폴더가 없습니다.")
+      return
+    }
+    
+    let hasChapters = false
+    
+    // DFS 순회 로컬 헬퍼
+    function buildMergedText(rootNode, rootTitle) {
+      let text = `# ${rootTitle}\n\n`
+      
+      function traverse(nodeId, depth = 1) {
+        const children = childrenMap.get(nodeId) || []
+        for (const child of children) {
+          if (child.isFolder) {
+            const hashCount = '#'.repeat(depth + 1)
+            text += `${hashCount} ${child.name}\n\n`
+            traverse(child.id, depth + 1)
+          } else {
+            text += `\n---\n\n`
+            const hashCount = '#'.repeat(depth + 1)
+            const cleanName = child.name.replace(/\.md$/i, '')
+            text += `${hashCount} ${cleanName}\n\n`
+            if (child.content) {
+              text += `${child.content}\n\n`
+            } else {
+              text += `*(작성된 내용이 없습니다)*\n\n`
+            }
+          }
+        }
+      }
+      
+      traverse(rootNode.id, 1)
+      return text
+    }
+    
+    // 직속 자식들을 돌며 처리
+    for (const node of topLevelNodes) {
+      if (node.isFolder) {
+        // 첫 번째 레벨의 폴더 -> 각각 개별 md 파일로 병합
+        const mergedText = buildMergedText(node, node.name)
+        zip.file(`${node.name}.md`, mergedText)
+        hasChapters = true
+      } else {
+        // 첫 번째 레벨의 직속 파일 -> 개별로 그대로 zip에 넣거나, 묶음 처리
+        const cleanName = node.name.replace(/\.md$/i, '')
+        const fileContent = node.content || '*(작성된 내용이 없습니다)*'
+        zip.file(`${cleanName}.md`, `# ${cleanName}\n\n${fileContent}`)
+      }
+    }
+    
+    if (!hasChapters) {
+      // 폴더가 아예 없고 파일만 있는 경우 안내 후 전체 합본과 유사하게 단일 zip 제공
+      alert("하위에 폴더가 존재하지 않아 Chapters 내 모든 개별 파일들을 ZIP으로 압축합니다.")
+    }
+    
+    // ZIP 빌드 및 다운로드
+    const contentBlob = await zip.generateAsync({ type: 'blob' })
+    const url = URL.createObjectURL(contentBlob)
+    
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `${novelName}_챕터별_합본.zip`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    
+    exportModal.value = false
+  } catch (err) {
+    console.error('챕터별 합본 내보내기 실패:', err)
+    alert('🚨 챕터별 합본 내보내기 중 오류가 발생했습니다: ' + err.message)
+  } finally {
+    isExporting.value = false
+  }
+}
+
+async function exportNovelMergedMD() {
+  if (!selectedNovel.value) {
+    alert('내보낼 소설을 선택해 주세요.')
+    return
+  }
+  
+  isExporting.value = true
+  try {
+    const activeNovel = novelsStore.novels.find(n => n.id === selectedNovel.value)
+    const novelName = activeNovel ? activeNovel.name : '소설'
+    
+    // 1단계: 소설 제목 헤더 추가
+    let mergedText = `# ${novelName}\n\n`
+    
+    const novelNodes = novelsStore.nodes.filter(n => n.novelId === selectedNovel.value)
+    
+    // Chapters 폴더 찾기
+    const chaptersRoot = novelNodes.find(n => !n.parentId && n.isFolder && n.name === 'Chapters')
+    if (!chaptersRoot) {
+      alert("합본을 만들기 위한 'Chapters' 폴더를 찾을 수 없습니다.")
+      return
+    }
+    
+    // DFS 탐색을 위해 자식 매핑 트리 구축
+    const childrenMap = new Map()
+    novelNodes.forEach(node => {
+      if (node.parentId) {
+        if (!childrenMap.has(node.parentId)) {
+          childrenMap.set(node.parentId, [])
+        }
+        childrenMap.get(node.parentId).push(node)
+      }
+    })
+    
+    // 각 폴더 내 노드 정렬 (이름순)
+    childrenMap.forEach(list => {
+      list.sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }))
+    })
+    
+    // DFS 순회 헬퍼 함수
+    function traverse(nodeId, depth = 1) {
+      const children = childrenMap.get(nodeId) || []
+      
+      for (const child of children) {
+        if (child.isFolder) {
+          // 폴더 노드: 깊이에 비례한 헤더 부여
+          const hashCount = '#'.repeat(depth + 1)
+          mergedText += `${hashCount} ${child.name}\n\n`
+          
+          // 하위 노드 재귀 탐색
+          traverse(child.id, depth + 1)
+        } else {
+          // 파일 노드: 구분선 및 파일명 헤더 기입
+          mergedText += `\n---\n\n`
+          const hashCount = '#'.repeat(depth + 1)
+          const cleanName = child.name.replace(/\.md$/i, '')
+          mergedText += `${hashCount} ${cleanName}\n\n`
+          
+          // 본문 삽입
+          if (child.content) {
+            mergedText += `${child.content}\n\n`
+          } else {
+            mergedText += `*(작성된 내용이 없습니다)*\n\n`
+          }
+        }
+      }
+    }
+    
+    // Chapters 하위 순회 시작
+    traverse(chaptersRoot.id, 1)
+    
+    // 파일 다운로드 실행
+    const blob = new Blob([mergedText], { type: 'text/markdown;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `${novelName}_합본.md`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    
+    exportModal.value = false
+  } catch (err) {
+    console.error('합본 내보내기 실패:', err)
+    alert('🚨 합본 내보내기 중 오류가 발생했습니다: ' + err.message)
+  } finally {
+    isExporting.value = false
+  }
+}
+
+
 </script>
 
 <style>
