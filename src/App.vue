@@ -46,8 +46,14 @@
             class="me-1 compact-select"
             style="font-size: 12px !important;"
           />
-          <button class="custom-plus-btn" @click="createNovelModal = true" title="새 소설 만들기">
+          <button v-if="selectedNovel" class="custom-plus-btn me-1" @click="openRenameNovelModal" title="소설 이름 변경">
+            <v-icon icon="mdi-pencil" size="14" />
+          </button>
+          <button class="custom-plus-btn me-1" @click="createNovelModal = true" title="새 소설 만들기">
             <v-icon icon="mdi-plus" size="16" />
+          </button>
+          <button class="custom-plus-btn" @click="openFolderImportModal" title="폴더 임포트">
+            <v-icon icon="mdi-folder-upload" size="16" />
           </button>
         </div>
 
@@ -67,10 +73,17 @@
           >
             <v-icon size="small" class="me-1">mdi-cog-outline</v-icon>설정집
           </button>
+          <button
+            class="custom-tab-btn flex-grow-1"
+            :class="{ active: activeTab === 'search' }"
+            @click="activeTab = 'search'"
+          >
+            <v-icon size="small" class="me-1">mdi-magnify</v-icon>검색
+          </button>
         </div>
 
         <!-- 최상위 항목 추가 헤더 -->
-        <div v-if="selectedNovel" class="d-flex align-center justify-space-between px-2 mb-2">
+        <div v-if="selectedNovel && activeTab !== 'search'" class="d-flex align-center justify-space-between px-2 mb-2">
           <span class="text-caption text-grey font-weight-bold">
             {{ activeTab === 'chapters' ? '원고 목록' : '설정 정보 목록' }}
           </span>
@@ -86,15 +99,95 @@
 
         <v-divider class="mb-2" />
 
-        <!-- 소설 트리 구조 -->
-        <div class="flex-grow-1 overflow-y-auto">
+        <!-- 소설 트리 구조 및 검색 패널 -->
+        <div class="flex-grow-1 overflow-y-auto d-flex flex-column" style="height: 0;">
           <novel-tree
+            v-if="activeTab !== 'search'"
             :mode="activeTab"
             @select-file="onSelectFile"
+            @select-file-secondary="onSelectFileSecondary"
             @create-node="openCreateNodeModal"
             @rename-node="openRenameNodeModal"
             @delete-node="openDeleteNodeModal"
+            @move-node="onMoveNode"
           />
+          
+          <!-- 전체 본문 검색 및 치환 패널 -->
+          <div v-else class="d-flex flex-column fill-height pa-2" style="overflow: hidden;">
+            <!-- 검색 단어 입력 -->
+            <v-text-field
+              v-model="searchQuery"
+              placeholder="검색할 단어 입력..."
+              variant="outlined"
+              density="compact"
+              hide-details
+              prepend-inner-icon="mdi-magnify"
+              class="mb-2 compact-select"
+              clearable
+              @keyup.enter="performSearch"
+              @click:clear="clearSearch"
+            />
+
+            <!-- 치환 단어 입력 및 단추 -->
+            <v-text-field
+              v-model="replaceQuery"
+              placeholder="바꿀 단어 입력..."
+              variant="outlined"
+              density="compact"
+              hide-details
+              prepend-inner-icon="mdi-find-replace"
+              class="mb-2 compact-select"
+              clearable
+            />
+            
+            <div class="d-flex gap-x-1 mt-2 mb-3">
+              <v-btn
+                size="x-small"
+                color="secondary"
+                variant="outlined"
+                class="flex-grow-1 font-weight-bold"
+                :disabled="searchResults.length === 0"
+                @click="executeReplaceAll"
+              >
+                전체 치환 ({{ searchResults.length }}개)
+              </v-btn>
+            </div>
+
+            <v-divider class="mb-2" />
+
+            <!-- 검색 결과 목록 -->
+            <div class="flex-grow-1 overflow-y-auto pr-1">
+              <div v-if="isSearching" class="text-center py-4">
+                <v-progress-circular indeterminate size="20" color="primary" class="mb-2" />
+                <div class="text-caption text-grey">본문 검색 중...</div>
+              </div>
+              <div v-else-if="searchResults.length === 0" class="text-center py-8 text-caption text-grey">
+                <v-icon icon="mdi-text-search" size="24" class="mb-1" />
+                <div>검색 결과가 없습니다.</div>
+              </div>
+              <div v-else class="pa-0">
+                <div
+                  v-for="(result, index) in searchResults"
+                  :key="index"
+                  class="rounded mb-2 border pa-2 search-result-item cursor-pointer hover-bg-surface-variant"
+                  style="border-color: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.02); transition: background-color 0.2s;"
+                  @click="goToSearchResult(result)"
+                >
+                  <div class="d-flex align-center justify-space-between w-100 mb-1">
+                    <span class="text-caption font-weight-bold text-primary text-truncate max-width-120">
+                      {{ result.file.name.replace('.md', '') }}
+                    </span>
+                    <span class="text-grey-darken-1 text-truncate" style="font-size: 8px; max-width: 100px; text-align: right;">
+                      {{ result.gitPath }}
+                    </span>
+                  </div>
+                  <div class="text-caption text-grey text-truncate font-myeongjo" style="font-size: 11px !important;">
+                    <span v-html="highlightKeyword(result.lineContent, searchQuery)"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -183,85 +276,373 @@
     </v-navigation-drawer>
 
     <!-- 2. 메인 화면 (에디터 패널) -->
-    <v-main :style="editorMainStyle" class="fill-height">
-      <div v-if="activeFile" class="d-flex flex-column fill-height">
-        <!-- 에디터 상단 툴바 (슬림 컴팩트 2줄 정렬 및 순서 조정) -->
-        <v-toolbar flat border class="px-3" height="44" :style="toolbarStyle">
-          <div class="d-flex flex-column justify-center">
-            <span class="custom-git-path-text">{{ activeFileGitPath }}</span>
-            <div class="d-flex align-center mt-1">
-              <span class="text-subtitle-2 font-weight-bold me-4">{{ activeFile.name.replace('.md', '') }}</span>
-              <!-- 저장 상태 표시 (제목 바로 옆에 인라인 배치) -->
-              <v-chip
-                size="x-small"
-                class="custom-status-chip"
-                :color="saveStatusColor"
-                variant="flat"
-                prepend-icon="mdi-cloud-sync"
+    <v-main 
+      :style="[editorMainStyle, { height: '100vh', overflow: 'hidden' }]" 
+      class="fill-height position-relative"
+    >
+      <div class="d-flex" :class="{ 'flex-column': !splitMode, 'flex-row': splitMode }" style="height: 100vh; max-height: 100vh; overflow: hidden; w-100">
+        
+        <!-- [좌측 메인 에디터 창] -->
+        <div 
+          :class="[
+            'd-flex flex-column position-relative', 
+            splitMode ? 'w-50 border-e' : 'w-100'
+          ]" 
+          :style="[splitMode ? { borderColor: themeStyles.border } : {}, { height: '100%', maxHeight: '100%', overflow: 'hidden' }]"
+          @dragover="onDragOverLeft"
+          @dragleave="onDragLeaveLeft"
+          @drop="onDropLeft"
+        >
+          <!-- 좌측 드래그 오버레이 피드백 -->
+          <v-fade-transition>
+            <div 
+              v-if="isDraggingLeft" 
+              class="position-absolute fill-height w-100 d-flex flex-column align-center justify-center" 
+              style="top: 0; left: 0; z-index: 100; background-color: rgba(156, 39, 176, 0.15); backdrop-filter: blur(4px); border: 3px dashed var(--v-theme-primary);"
+            >
+              <v-icon icon="mdi-file-download-outline" size="60" color="primary" class="mb-2" />
+              <h3 class="text-subtitle-1 font-weight-bold text-primary font-outfit">왼쪽 창에 원고 드롭</h3>
+            </div>
+          </v-fade-transition>
+
+          <div v-if="activeFile || isTempFileActive" class="d-flex flex-column" style="height: 100%; maxHeight: 100%; overflow: hidden;">
+            <!-- 에디터 상단 툴바 -->
+            <v-toolbar flat border class="px-3" height="44" :style="isTempFileActive ? { backgroundColor: 'rgba(255, 152, 0, 0.1)', borderColor: 'rgba(255, 152, 0, 0.3)' } : toolbarStyle">
+              <div class="d-flex flex-column justify-center">
+                <span class="custom-git-path-text">{{ isTempFileActive ? '외부 임시 원고 파일' : activeFileGitPath }}</span>
+                <div class="d-flex align-center mt-1">
+                  <span class="text-subtitle-2 font-weight-bold me-4">{{ isTempFileActive ? tempFileName : activeFile.name.replace('.md', '') }}</span>
+                  <!-- 저장 상태 표시 (제목 바로 옆에 인라인 배치) -->
+                  <v-chip
+                    v-if="!isTempFileActive"
+                    size="x-small"
+                    class="custom-status-chip"
+                    :color="saveStatusColor"
+                    variant="flat"
+                    prepend-icon="mdi-cloud-sync"
+                  >
+                    {{ saveStatusText }}
+                  </v-chip>
+                  <v-chip
+                    v-else
+                    size="x-small"
+                    class="custom-status-chip"
+                    color="warning"
+                    variant="flat"
+                    prepend-icon="mdi-alert-circle"
+                  >
+                    임시 파일 (저장 안 됨)
+                  </v-chip>
+                </div>
+              </div>
+              <v-spacer />
+
+              <!-- 메인 창 닫기 버튼 -->
+              <v-btn
+                icon="mdi-close"
+                size="small"
+                variant="text"
+                class="me-2"
+                @click="closeMainEditor"
+                title="원고 닫기"
+              />
+
+              <!-- 화면 분할 토글 버튼 (모바일이 아닐 때만 표시) -->
+              <v-btn
+                v-if="!isMobile && !isTempFileActive"
+                variant="text"
+                size="small"
+                class="me-2 custom-tonal-btn"
+                :color="splitMode ? 'primary' : 'default'"
+                prepend-icon="mdi-columns"
+                @click="toggleSplitMode"
+                title="화면 분할 토글"
               >
-                {{ saveStatusText }}
-              </v-chip>
+                {{ splitMode ? '단일 화면' : '화면 분할' }}
+              </v-btn>
+
+              <!-- 찾기 버튼 (돋보기) -->
+              <v-btn
+                v-if="activeFile || isTempFileActive"
+                icon="mdi-magnify"
+                size="small"
+                variant="text"
+                class="me-2"
+                @click="toggleLocalSearch('left')"
+                title="파일 내 찾기 (Ctrl+F)"
+              />
+
+              <!-- 버전 기록 확인 버튼 -->
+              <v-btn
+                v-if="!isTempFileActive"
+                variant="text"
+                size="small"
+                class="me-2 custom-tonal-btn btn-info"
+                :disabled="!githubStore.isAuthenticated"
+                prepend-icon="mdi-history"
+                @click="toggleHistoryDrawer"
+              >
+                버전 기록
+              </v-btn>
+
+              <!-- 로컬 저장/저장하기 버튼 -->
+              <v-btn
+                v-if="!isTempFileActive"
+                variant="text"
+                size="small"
+                class="custom-tonal-btn btn-primary"
+                prepend-icon="mdi-content-save"
+                @click="saveFileLocal"
+              >
+                저장
+              </v-btn>
+              <v-btn
+                v-else
+                variant="flat"
+                size="small"
+                color="warning"
+                class="font-weight-bold"
+                prepend-icon="mdi-plus-box"
+                @click="openSaveDroppedFileModal('left')"
+              >
+                소설에 저장하기
+              </v-btn>
+            </v-toolbar>
+
+            <!-- 좌측 파일 내 찾기/치환 바 -->
+            <v-expand-transition>
+              <div v-if="showLocalSearch" class="d-flex align-center px-4 py-2 border-b bg-background" style="min-height: 44px; gap: 8px;">
+                <v-text-field
+                  v-model="localSearchQuery"
+                  placeholder="파일 내 찾기..."
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  class="compact-select"
+                  style="max-width: 150px;"
+                  clearable
+                  @input="onLocalSearchInput('left')"
+                  @keyup.enter="findNextMatch('left')"
+                />
+                
+                <span class="text-caption text-grey font-weight-bold" style="min-width: 45px; text-align: center;">
+                  {{ localSearchMatches.length > 0 ? `${localSearchIndex + 1}/${localSearchMatches.length}` : '0/0' }}
+                </span>
+
+                <v-btn icon="mdi-chevron-up" variant="text" size="x-small" :disabled="localSearchMatches.length === 0" @click="findPrevMatch('left')" />
+                <v-btn icon="mdi-chevron-down" variant="text" size="x-small" :disabled="localSearchMatches.length === 0" @click="findNextMatch('left')" />
+
+                <v-divider vertical class="mx-1 my-2" />
+
+                <v-text-field
+                  v-model="localReplaceQuery"
+                  placeholder="바꿀 단어..."
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  class="compact-select"
+                  style="max-width: 130px;"
+                  clearable
+                />
+                
+                <v-btn size="x-small" color="primary" variant="outlined" class="font-weight-bold" :disabled="localSearchMatches.length === 0" @click="replaceCurrentMatch('left')">치환</v-btn>
+                <v-btn size="x-small" color="primary" variant="elevated" class="font-weight-bold" :disabled="localSearchMatches.length === 0" @click="replaceAllLocalMatches('left')">모두 치환</v-btn>
+
+                <v-spacer />
+                <v-btn icon="mdi-close" variant="text" size="x-small" @click="showLocalSearch = false" />
+              </div>
+            </v-expand-transition>
+            <!-- 에디터 작성 영역 (인라인 스타일 적용으로 높이 제한 및 개별 스크롤바 확보) -->
+            <div class="flex-grow-1 pa-6 d-flex justify-center" style="height: calc(100% - 44px); overflow-y: auto;">
+              <div class="editor-container w-100" :style="{ maxWidth: settingsStore.editorWidth }">
+                <textarea
+                  ref="editorTextarea"
+                  v-model="editorContent"
+                  class="w-100 editor-textarea"
+                  :style="[textareaStyle, { height: 'auto', overflowY: 'hidden', resize: 'none' }]"
+                  placeholder="여기에 소설 내용을 작성해 주세요..."
+                  @input="onEditorInput"
+                  @keydown="handleKeyDown"
+                  @keydown.ctrl.f.prevent="toggleLocalSearch('left')"
+                  :disabled="isLoadingFile"
+                ></textarea>
+              </div>
             </div>
           </div>
-          <v-spacer />
 
-          <!-- 버전 기록 확인 버튼 (배경 투명도 적용한 Tonal) -->
-          <v-btn
-            variant="text"
-            size="small"
-            class="me-2 custom-tonal-btn btn-info"
-            :disabled="!githubStore.isAuthenticated"
-            prepend-icon="mdi-history"
-            @click="toggleHistoryDrawer"
-          >
-            버전 기록
-          </v-btn>
-
-          <!-- 로컬 저장 버튼 (배경 투명도 적용한 Tonal) -->
-          <v-btn
-            variant="text"
-            size="small"
-            class="custom-tonal-btn btn-primary"
-            prepend-icon="mdi-content-save"
-            @click="saveFileLocal"
-          >
-            저장
-          </v-btn>
-        </v-toolbar>
-
-        <!-- 에디터 작성 영역 -->
-        <div class="flex-grow-1 pa-6 d-flex justify-center overflow-y-auto">
-          <div class="editor-container w-100" :style="{ maxWidth: settingsStore.editorWidth }">
-            <textarea
-              ref="editorTextarea"
-              v-model="editorContent"
-              class="w-100 editor-textarea"
-              :style="[textareaStyle, { height: 'auto', overflowY: 'hidden', resize: 'none' }]"
-              placeholder="여기에 소설 내용을 작성해 주세요..."
-              @input="onEditorInput"
-              @keydown="handleKeyDown"
-              :disabled="isLoadingFile"
-            ></textarea>
+          <!-- 활성화된 파일이 없을 때의 웰컴 스크린 (v-else 적용으로 중복 노출 차단) -->
+          <div v-else class="d-flex flex-column align-center justify-center fill-height text-center pa-6">
+            <v-icon icon="mdi-book-open-page-variant" size="60" color="grey-darken-2" class="mb-3" />
+            <h2 class="text-subtitle-1 font-weight-bold mb-2 font-outfit" :style="{ color: themeStyles.text }">Novel Up 에 오신 것을 환영합니다</h2>
+            <p class="text-caption mb-4 max-width-400" :style="{ color: themeStyles.textSecondary }">
+              왼쪽 사이드바에서 소설을 선택하거나 새 소설을 만들어 집필을 시작해 보세요. 깃허브 연동을 통해 모든 원고를 안전하게 백업하고 복구할 수 있습니다.
+            </p>
           </div>
         </div>
-      </div>
 
-      <!-- 활성화된 파일이 없을 때의 웰컴 스크린 (v-else 적용으로 중복 노출 차단) -->
-      <div v-else class="d-flex flex-column align-center justify-center fill-height text-center pa-6">
-        <v-icon icon="mdi-book-open-page-variant" size="60" color="grey-darken-2" class="mb-3" />
-        <h2 class="text-subtitle-1 font-weight-bold mb-2 font-outfit" :style="{ color: themeStyles.text }">Novel Up 에 오신 것을 환영합니다</h2>
-        <p class="text-caption mb-4 max-width-400" :style="{ color: themeStyles.textSecondary }">
-          왼쪽 사이드바에서 소설을 선택하거나 새 소설을 만들어 집필을 시작해 보세요. 깃허브 연동을 통해 모든 원고를 안전하게 백업하고 복구할 수 있습니다.
-        </p>
-        <v-btn
-          v-if="!githubStore.isAuthenticated"
-          color="primary"
-          size="small"
-          prepend-icon="mdi-github"
-          @click="githubLoginModal = true"
-        >
-          GitHub 계정 연동
-        </v-btn>
+        <!-- 3. 우측 보조 창 영역 (이원화창 / 듀얼 에디터) -->
+        <div v-if="splitMode" class="fill-height position-relative border-l" style="width: 50%; max-height: 100%; overflow: hidden;" :style="{ borderLeftColor: themeStyles.border }">
+          <!-- 우측 드래그 오버레이 피드백 -->
+          <v-fade-transition>
+            <div 
+              v-if="isDraggingRight" 
+              class="position-absolute fill-height w-100 d-flex flex-column align-center justify-center" 
+              style="top: 0; left: 0; z-index: 100; background-color: rgba(156, 39, 176, 0.15); backdrop-filter: blur(4px); border: 3px dashed var(--v-theme-primary);"
+            >
+              <v-icon icon="mdi-file-download-outline" size="60" color="primary" class="mb-2" />
+              <h3 class="text-subtitle-1 font-weight-bold text-primary font-outfit">오른쪽 창에 원고 드롭</h3>
+            </div>
+          </v-fade-transition>
+
+          <div v-if="activeSecondaryFile || isSecondaryTempFileActive" class="d-flex flex-column" style="height: 100%; maxHeight: 100%; overflow: hidden;">
+            <!-- 보조 에디터 상단 툴바 -->
+            <v-toolbar flat border class="px-3" height="44" :style="isSecondaryTempFileActive ? { backgroundColor: 'rgba(255, 152, 0, 0.1)', borderColor: 'rgba(255, 152, 0, 0.3)' } : toolbarStyle">
+              <div class="d-flex flex-column justify-center">
+                <span class="custom-git-path-text">{{ isSecondaryTempFileActive ? '외부 임시 원고 파일' : activeSecondaryFileGitPath }}</span>
+                <div class="d-flex align-center mt-1">
+                  <span class="text-subtitle-2 font-weight-bold me-4">{{ isSecondaryTempFileActive ? secondaryTempFileName : activeSecondaryFile.name.replace('.md', '') }}</span>
+                  <!-- 저장 상태 표시 -->
+                  <v-chip
+                    v-if="!isSecondaryTempFileActive"
+                    size="x-small"
+                    class="custom-status-chip"
+                    :color="secondarySaveStatusColor"
+                    variant="flat"
+                    prepend-icon="mdi-cloud-sync"
+                  >
+                    {{ secondarySaveStatusText }}
+                  </v-chip>
+                  <v-chip
+                    v-else
+                    size="x-small"
+                    class="custom-status-chip"
+                    color="warning"
+                    variant="flat"
+                    prepend-icon="mdi-alert-circle"
+                  >
+                    임시 파일 (저장 안 됨)
+                  </v-chip>
+                </div>
+              </div>
+              <v-spacer />
+
+              <!-- 보조 창 닫기 버튼 -->
+              <v-btn
+                icon="mdi-close"
+                size="small"
+                variant="text"
+                class="me-2"
+                @click="toggleSplitMode"
+                title="보조 창 닫기"
+              />
+
+              <!-- 찾기 버튼 (돋보기) -->
+              <v-btn
+                v-if="activeSecondaryFile || isSecondaryTempFileActive"
+                icon="mdi-magnify"
+                size="small"
+                variant="text"
+                class="me-2"
+                @click="toggleLocalSearch('right')"
+                title="파일 내 찾기 (Ctrl+F)"
+              />
+
+              <!-- 보조 저장 버튼 -->
+              <v-btn
+                v-if="!isSecondaryTempFileActive"
+                variant="text"
+                size="small"
+                class="custom-tonal-btn btn-primary"
+                prepend-icon="mdi-content-save"
+                @click="saveSecondaryFileLocal"
+              >
+                저장
+              </v-btn>
+              <v-btn
+                v-else
+                variant="flat"
+                size="small"
+                color="warning"
+                class="font-weight-bold"
+                prepend-icon="mdi-plus-box"
+                @click="openSaveDroppedFileModal('right')"
+              >
+                소설에 저장하기
+              </v-btn>
+            </v-toolbar>
+
+            <!-- 우측 파일 내 찾기/치환 바 -->
+            <v-expand-transition>
+              <div v-if="showSecondaryLocalSearch" class="d-flex align-center px-4 py-2 border-b bg-background" style="min-height: 44px; gap: 8px;">
+                <v-text-field
+                  v-model="secondaryLocalSearchQuery"
+                  placeholder="파일 내 찾기..."
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  class="compact-select"
+                  style="max-width: 150px;"
+                  clearable
+                  @input="onLocalSearchInput('right')"
+                  @keyup.enter="findNextMatch('right')"
+                />
+                
+                <span class="text-caption text-grey font-weight-bold" style="min-width: 45px; text-align: center;">
+                  {{ secondaryLocalSearchMatches.length > 0 ? `${secondaryLocalSearchIndex + 1}/${secondaryLocalSearchMatches.length}` : '0/0' }}
+                </span>
+
+                <v-btn icon="mdi-chevron-up" variant="text" size="x-small" :disabled="secondaryLocalSearchMatches.length === 0" @click="findPrevMatch('right')" />
+                <v-btn icon="mdi-chevron-down" variant="text" size="x-small" :disabled="secondaryLocalSearchMatches.length === 0" @click="findNextMatch('right')" />
+
+                <v-divider vertical class="mx-1 my-2" />
+
+                <v-text-field
+                  v-model="secondaryLocalReplaceQuery"
+                  placeholder="바꿀 단어..."
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  class="compact-select"
+                  style="max-width: 130px;"
+                  clearable
+                />
+                
+                <v-btn size="x-small" color="primary" variant="outlined" class="font-weight-bold" :disabled="secondaryLocalSearchMatches.length === 0" @click="replaceCurrentMatch('right')">치환</v-btn>
+                <v-btn size="x-small" color="primary" variant="elevated" class="font-weight-bold" :disabled="secondaryLocalSearchMatches.length === 0" @click="replaceAllLocalMatches('right')">모두 치환</v-btn>
+
+                <v-spacer />
+                <v-btn icon="mdi-close" variant="text" size="x-small" @click="showSecondaryLocalSearch = false" />
+              </div>
+            </v-expand-transition>
+
+            <!-- 보조 에디터 작성 영역 (인라인 스타일 적용으로 높이 제한 및 개별 스크롤바 확보) -->
+            <div class="flex-grow-1 pa-6 d-flex justify-center" style="height: calc(100% - 44px); overflow-y: auto;">
+              <div class="editor-container w-100" :style="{ maxWidth: settingsStore.editorWidth }">
+                <textarea
+                  ref="secondaryEditorTextarea"
+                  v-model="secondaryContent"
+                  class="w-100 editor-textarea"
+                  :style="[textareaStyle, { height: 'auto', overflowY: 'hidden', resize: 'none' }]"
+                  placeholder="보조 창에 참고할 원고 또는 설정 내용을 작성해 주세요..."
+                  @input="onSecondaryEditorInput"
+                  @keydown="handleSecondaryKeyDown"
+                  @keydown.ctrl.f.prevent="toggleLocalSearch('right')"
+                  :disabled="isLoadingSecondaryFile"
+                ></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- 보조 창 웰컴 스크린 -->
+          <div v-else class="d-flex flex-column align-center justify-center fill-height text-center pa-6" :style="{ backgroundColor: themeStyles.bg }">
+            <v-icon icon="mdi-book-open-outline" size="48" color="grey-darken-2" class="mb-3" />
+            <h3 class="text-subtitle-2 font-weight-bold mb-1 font-outfit" :style="{ color: themeStyles.text }">보조 분할 창</h3>
+            <p class="text-caption max-width-300" :style="{ color: themeStyles.textSecondary }">
+              왼쪽 파일 목록에서 책 모양 아이콘(<v-icon icon="mdi-book-open-outline" size="small" />)을 클릭하면 이 창에 원고 또는 설정집을 띄울 수 있습니다.
+            </p>
+          </div>
+        </div>
+
       </div>
     </v-main>
 
@@ -454,9 +835,39 @@
             step="0.1"
             thumb-label
             color="primary"
-            class="mb-2"
+            class="mb-3"
             hide-details
           />
+
+          <!-- 에디터 글자색 커스터마이징 추가 -->
+          <div class="text-caption text-grey mb-2">에디터 글자색</div>
+          <div class="d-flex align-center mb-3">
+            <v-select
+              v-model="settingsStore.textColor"
+              :items="[
+                { title: '기본값 (테마 자동)', value: 'default' },
+                { title: '💡 밝은 흰색', value: '#FFFFFF' },
+                { title: '🕯️ 연한 회색', value: '#ECEFF1' },
+                { title: '🍂 부드러운 노랑', value: '#FFF9C4' },
+                { title: '🪵 짙은 밤색', value: '#3E2723' },
+                { title: '🔌 짙은 먹색', value: '#212121' }
+              ]"
+              item-title="title"
+              item-value="value"
+              variant="outlined"
+              density="compact"
+              hide-details
+              class="compact-select flex-grow-1 me-2"
+            />
+            <!-- HTML5 컬러 피커 (사용자가 원하는 커스텀 색상 지정 가능) -->
+            <input 
+              type="color" 
+              :value="settingsStore.textColor === 'default' ? '#ffffff' : settingsStore.textColor"
+              @input="settingsStore.textColor = $event.target.value"
+              style="width: 36px; height: 36px; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 0; cursor: pointer; background: none; box-sizing: border-box;"
+              title="커스텀 색상 선택"
+            />
+          </div>
 
           <!-- 좌우 여백 슬라이더 -->
           <div class="text-caption text-grey mb-1">여백 ({{ settingsStore.padding }}px)</div>
@@ -514,6 +925,28 @@
           <v-spacer />
           <v-btn variant="text" @click="createNovelModal = false">취소</v-btn>
           <v-btn color="primary" variant="elevated" @click="onCreateNovel">만들기</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- 소설 이름 변경 모달 -->
+    <v-dialog v-model="renameNovelModal" max-width="400">
+      <v-card class="pa-4 rounded-xl">
+        <v-card-title class="text-h6 font-weight-bold pb-2">소설 이름 변경</v-card-title>
+        <v-card-text class="pt-0">
+          <div class="text-caption text-grey mb-2">새 소설 제목</div>
+          <v-text-field
+            v-model="renameNovelNameInput"
+            variant="outlined"
+            placeholder="제목을 입력하세요"
+            hide-details
+            @keyup.enter="onRenameNovel"
+          />
+        </v-card-text>
+        <v-card-actions class="pt-0">
+          <v-spacer />
+          <v-btn variant="text" @click="renameNovelModal = false">취소</v-btn>
+          <v-btn color="primary" variant="elevated" @click="onRenameNovel">변경</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -652,11 +1085,130 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <!-- 임시 드롭 파일 저장 모달 -->
+    <v-dialog v-model="saveDroppedFileModal" max-width="460">
+      <v-card class="pa-4 rounded-xl">
+        <v-card-title class="text-h6 font-weight-bold pb-2">소설에 원고 저장</v-card-title>
+        <v-card-text class="pt-0">
+          <p class="text-caption text-grey mb-3">
+            드롭된 임시 원고를 현재 소설 목록에 정식으로 추가합니다.
+          </p>
+          <div class="text-caption text-grey mb-2">원고 파일명</div>
+          <v-text-field
+            v-model="tempFileName"
+            variant="outlined"
+            placeholder="파일명 입력"
+            hide-details
+            class="mb-3"
+          />
+          
+          <div class="text-caption text-grey mb-2">저장 위치 (대상 폴더)</div>
+          <v-select
+            v-model="targetFolderIdForDroppedFile"
+            :items="availableFolders"
+            item-title="pathName"
+            item-value="id"
+            variant="outlined"
+            placeholder="폴더 선택"
+            hide-details
+            class="compact-select"
+          />
+        </v-card-text>
+        <v-card-actions class="pt-0">
+          <v-spacer />
+          <v-btn variant="text" @click="saveDroppedFileModal = false">취소</v-btn>
+          <v-btn color="primary" variant="elevated" @click="executeSaveDroppedFile">저장 완료</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- 폴더 임포트 모달 -->
+    <v-dialog v-model="folderImportModal" max-width="500" persistent>
+      <v-card class="pa-4 rounded-xl">
+        <v-card-title class="text-h6 font-weight-bold pb-2 d-flex align-center">
+          <v-icon icon="mdi-folder-upload" color="primary" class="me-2" />
+          <span>로컬 폴더 임포트</span>
+        </v-card-title>
+        
+        <v-card-text class="pt-0">
+          <p class="text-caption text-grey mb-4">
+            컴퓨터에 있는 원고 폴더를 통째로 선택하면 하위 폴더 구조와 모든 마크다운(.md) 파일들을 소설에 한 번에 이식합니다.
+          </p>
+          
+          <!-- 임포트 모드 선택 -->
+          <div class="text-caption text-grey mb-2">가져오기 방식</div>
+          <v-radio-group v-model="folderImportMode" inline class="mb-4" hide-details>
+            <v-radio label="새 소설로 생성" value="new" color="primary" />
+            <v-radio :disabled="!selectedNovel" label="현재 소설에 추가" value="current" color="primary" />
+          </v-radio-group>
+
+          <!-- 파일 업로드 선택 영역 (파일 감지 전까지만 표시) -->
+          <div 
+            v-if="detectedFiles.length === 0"
+            class="d-flex flex-column align-center justify-center border-dashed rounded-lg pa-6 cursor-pointer hover-bg-surface-variant"
+            style="border: 2px dashed rgba(156, 39, 176, 0.3) !important; background-color: rgba(156, 39, 176, 0.02);"
+            @click="triggerFolderInput"
+          >
+            <v-icon icon="mdi-folder-open" size="40" color="grey" class="mb-2" />
+            <span class="text-body-2 font-weight-bold">임포트할 폴더 선택</span>
+            <span class="text-caption text-grey mt-1">폴더 내부의 모든 .md 원고가 대상이 됩니다.</span>
+          </div>
+
+          <!-- 숨겨진 파일 선택 Input -->
+          <input 
+            ref="folderInput"
+            type="file"
+            webkitdirectory
+            directory
+            multiple
+            style="display: none;"
+            @change="onFolderSelected"
+          />
+
+          <!-- 감지된 파일 요약 정보 및 재선택 단추 (파일 감지 후 노출) -->
+          <v-expand-transition>
+            <div v-if="detectedFiles.length > 0" class="mt-2 pa-3 bg-background rounded-lg border">
+              <div class="d-flex align-center justify-space-between mb-2">
+                <span class="text-caption font-weight-bold text-primary">감지된 마크다운 원고 목록</span>
+                <div class="d-flex align-center gap-x-2">
+                  <v-chip size="x-small" color="primary" class="font-weight-bold me-2">{{ detectedFiles.length }}개</v-chip>
+                  <v-btn size="x-small" color="secondary" variant="outlined" class="font-weight-bold" @click="triggerFolderInput">폴더 재선택</v-btn>
+                </div>
+              </div>
+              <div class="overflow-y-auto max-h-200 text-caption text-grey font-myeongjo">
+                <div v-for="(f, i) in detectedFiles.slice(0, 15)" :key="i" class="text-truncate mb-1">
+                  📄 {{ f.relativePath }}
+                </div>
+                <div v-if="detectedFiles.length > 15" class="text-center pt-1 border-t text-grey-darken-1" style="font-size: 10px;">
+                  외 {{ detectedFiles.length - 15 }}개의 파일이 더 있습니다.
+                </div>
+              </div>
+            </div>
+          </v-expand-transition>
+        </v-card-text>
+
+        <v-card-actions class="pt-0">
+          <v-spacer />
+          <v-btn variant="text" :disabled="isImporting" @click="closeFolderImportModal">취소</v-btn>
+          <v-btn 
+            color="primary" 
+            variant="elevated" 
+            :loading="isImporting"
+            :disabled="detectedFiles.length === 0"
+            @click="executeFolderImport"
+          >
+            임포트 시작
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-app>
 </template>
 
 <script setup>
 import { ref, onMounted, computed, watch, nextTick } from 'vue'
+import { useDisplay } from 'vuetify'
 import localforage from 'localforage'
 import { useGithubStore } from './stores/github'
 import { useNovelsStore } from './stores/novels'
@@ -682,6 +1234,7 @@ watch(() => githubStore.isAuthenticated, (newVal) => {
 
 // 텍스트 영역 높이 자동 조절 (Autogrow를 통한 스크롤바 우측 이동)
 const editorTextarea = ref(null)
+const secondaryEditorTextarea = ref(null)
 
 function adjustTextareaHeight() {
   if (editorTextarea.value) {
@@ -690,15 +1243,27 @@ function adjustTextareaHeight() {
   }
 }
 
+function adjustSecondaryTextareaHeight() {
+  if (secondaryEditorTextarea.value) {
+    secondaryEditorTextarea.value.style.height = 'auto'
+    secondaryEditorTextarea.value.style.height = secondaryEditorTextarea.value.scrollHeight + 'px'
+  }
+}
+
 // 원고 스타일 설정을 바꿨을 때도 높이 재조정 필요
 watch([() => settingsStore.fontSize, () => settingsStore.lineHeight, () => settingsStore.editorWidth], () => {
   nextTick(adjustTextareaHeight)
+  nextTick(adjustSecondaryTextareaHeight)
 })
 
 // 소설 생성 바인딩
 const selectedNovel = ref(null)
 const createNovelModal = ref(false)
 const newNovelName = ref('')
+
+// 소설 이름 변경 바인딩
+const renameNovelModal = ref(false)
+const renameNovelNameInput = ref('')
 
 // 로컬 DB 수정 대기 실시간 카운터 및 확장 상태
 const unsyncedCount = ref(0)
@@ -740,9 +1305,19 @@ async function refreshUnsyncedCount() {
   }
 }
 
-// 소설 변경 시마다 실시간 카운트 갱신
-watch(selectedNovel, () => {
-  refreshUnsyncedCount()
+// 소설 변경 시마다 실시간 스토어 노드 갱신 및 카운터 리프레시
+watch(selectedNovel, async (newNovel) => {
+  if (newNovel) {
+    await novelsStore.selectNovel(newNovel)
+    activeFile.value = null
+    editorContent.value = ''
+    activeSecondaryFile.value = null
+    secondaryContent.value = ''
+    isSecondaryTempFileActive.value = false
+  } else {
+    novelsStore.nodes = []
+  }
+  await refreshUnsyncedCount()
 })
 
 // 설정 다이얼로그 바인딩
@@ -763,6 +1338,64 @@ const isDirty = ref(false)
 const isSaveState = ref('saved') // 'saved', 'saving', 'unsaved', 'error'
 const isLoadingFile = ref(false)
 const isSyncing = ref(false)
+
+// 모바일 크기 감지 (Vuetify 브레이크포인트 연동)
+const { xs, sm } = useDisplay()
+const isMobile = computed(() => xs.value || sm.value)
+
+// 드래그 앤 드롭 상태 변수
+const isDraggingLeft = ref(false)
+const isDraggingRight = ref(false)
+const isTempFileActive = ref(false)
+const tempFileName = ref('')
+const isSecondaryTempFileActive = ref(false)
+const secondaryTempFileName = ref('')
+const saveDroppedFileModal = ref(false)
+const targetFolderIdForDroppedFile = ref('')
+const droppedFileSource = ref('left') // 'left' 또는 'right'
+
+// 폴더 임포트 상태 변수
+const folderImportModal = ref(false)
+const folderImportMode = ref('new') // 'new' 또는 'current'
+const folderInput = ref(null)
+const detectedFiles = ref([])
+const isImporting = ref(false)
+
+// 검색 및 치환 상태 변수
+const searchQuery = ref('')
+const replaceQuery = ref('')
+const searchResults = ref([])
+const isSearching = ref(false)
+
+// 좌측 로컬 검색/치환 상태
+const showLocalSearch = ref(false)
+const localSearchQuery = ref('')
+const localReplaceQuery = ref('')
+const localSearchMatches = ref([])
+const localSearchIndex = ref(-1)
+
+// 우측 로컬 검색/치환 상태
+const showSecondaryLocalSearch = ref(false)
+const secondaryLocalSearchQuery = ref('')
+const secondaryLocalReplaceQuery = ref('')
+const secondaryLocalSearchMatches = ref([])
+const secondaryLocalSearchIndex = ref(-1)
+
+// 듀얼 에디터(이원화창) 상태 변수 추가
+const splitMode = ref(false)
+const activeSecondaryFile = ref(null)
+const secondaryContent = ref('')
+const activeSecondaryFileGitPath = ref('')
+const isSecondaryDirty = ref(false)
+const isSecondarySaveState = ref('saved') // 'saved', 'saving', 'unsaved'
+const isLoadingSecondaryFile = ref(false)
+
+// 모바일 크기로 리사이징될 때 분할 화면이 켜져있다면 안전하게 꺼주기
+watch(isMobile, (newVal) => {
+  if (newVal && splitMode.value) {
+    toggleSplitMode()
+  }
+})
 
 // 노드 추가/변경/삭제 모달 바인딩
 const createNodeModal = ref(false)
@@ -804,6 +1437,27 @@ onMounted(async () => {
     if (isDirty.value) {
       e.preventDefault()
       e.returnValue = ''
+    }
+  })
+})
+
+// 저장 가능한 폴더 경로 목록 계산 (드롭 파일 및 폴더 임포트용)
+const availableFolders = computed(() => {
+  if (!selectedNovel.value) return []
+  const folders = novelsStore.nodes.filter(n => n.isFolder)
+  return folders.map(f => {
+    const pathParts = []
+    let current = f
+    while (current) {
+      pathParts.unshift(current.name)
+      if (current.parentId === selectedNovel.value.id) break
+      current = novelsStore.nodes.find(n => n.id === current.parentId)
+    }
+    return {
+      id: f.id,
+      name: f.name,
+      isSetting: f.isSetting,
+      pathName: pathParts.join(' / ')
     }
   })
 })
@@ -867,14 +1521,21 @@ const toolbarStyle = computed(() => ({
   transition: 'background-color 0.3s ease, color 0.3s ease'
 }))
 
-const textareaStyle = computed(() => ({
-  fontFamily: settingsStore.fontFamily === 'serif' ? "'Nanum Myeongjo', 'Song Myung', serif" : "Inter, Outfit, sans-serif",
-  fontSize: `${settingsStore.fontSize}%`,
-  lineHeight: settingsStore.lineHeight,
-  padding: `${settingsStore.padding}px`,
-  color: themeStyles.value.text,
-  transition: 'font-size 0.2s ease, line-height 0.2s ease, color 0.3s ease'
-}))
+const textareaStyle = computed(() => {
+  const baseColor = (settingsStore.textColor && settingsStore.textColor !== 'default') 
+    ? settingsStore.textColor 
+    : themeStyles.value.text
+
+  return {
+    fontFamily: settingsStore.fontFamily === 'serif' ? "'Nanum Myeongjo', 'Song Myung', serif" : "Inter, Outfit, sans-serif",
+    fontSize: `${settingsStore.fontSize}%`,
+    lineHeight: settingsStore.lineHeight,
+    padding: `${settingsStore.padding}px`,
+    paddingBottom: '50px', // 마지막 줄 잘림 방지 및 자연스러운 여백 확보 (50px로 축소)
+    color: baseColor,
+    transition: 'font-size 0.2s ease, line-height 0.2s ease, color 0.3s ease'
+  }
+})
 
 // 저장 상태 칩 텍스트 및 컬러 정의
 const saveStatusText = computed(() => {
@@ -898,6 +1559,28 @@ const saveStatusColor = computed(() => {
   return 'grey-darken-1'
 })
 
+// 보조 에디터용 저장 상태 계산 프로퍼티
+const secondarySaveStatusText = computed(() => {
+  if (isSecondarySaveState.value === 'saving') return '로컬 저장 중...'
+  if (isSecondarySaveState.value === 'unsaved') return '저장 필요'
+  if (isSecondarySaveState.value === 'syncing') return '깃허브 백업 중...'
+
+  if (activeSecondaryFile.value && activeSecondaryFile.value.syncStatus === 'synced') {
+    return '클라우드 백업 완료'
+  }
+  return '기기에 저장됨'
+})
+
+const secondarySaveStatusColor = computed(() => {
+  if (isSecondarySaveState.value === 'saving') return 'warning'
+  if (isSecondarySaveState.value === 'unsaved') return 'info'
+  if (isSecondarySaveState.value === 'syncing') return 'secondary'
+  if (activeSecondaryFile.value && activeSecondaryFile.value.syncStatus === 'synced') {
+    return 'success'
+  }
+  return 'grey-darken-1'
+})
+
 // 1. 소설 선택 변경 시
 async function onNovelSelect(novel) {
   if (novel) {
@@ -914,6 +1597,25 @@ async function onCreateNovel() {
   selectedNovel.value = newNovel
   newNovelName.value = ''
   createNovelModal.value = false
+}
+
+// 소설 이름 변경 모달 오픈 및 실행
+function openRenameNovelModal() {
+  if (!selectedNovel.value) return
+  renameNovelNameInput.value = selectedNovel.value.name
+  renameNovelModal.value = true
+}
+
+async function onRenameNovel() {
+  if (!renameNovelNameInput.value.trim() || !selectedNovel.value) return
+  const newName = renameNovelNameInput.value.trim()
+  await novelsStore.renameNovel(selectedNovel.value.id, newName)
+  
+  // 현재 선택된 소설 상태 갱신
+  selectedNovel.value = { ...selectedNovel.value, name: newName }
+  
+  renameNovelModal.value = false
+  alert('🎉 소설 제목이 성공적으로 변경되었습니다.')
 }
 
 // 3. 파일 트리에서 원고 파일 클릭 시 (오픈 대기)
@@ -956,9 +1658,36 @@ async function loadFileContent(file) {
   nextTick(adjustTextareaHeight)
 }
 
+// 양방향 실시간 동기화 (같은 파일이 양쪽에 열려있을 때)
+watch(editorContent, (newVal) => {
+  if (activeFile.value && activeSecondaryFile.value && activeFile.value.id === activeSecondaryFile.value.id) {
+    if (secondaryContent.value !== newVal) {
+      secondaryContent.value = newVal
+      isSecondaryDirty.value = isDirty.value
+      isSecondarySaveState.value = isSaveState.value
+      nextTick(adjustSecondaryTextareaHeight)
+    }
+  }
+})
+
+watch(secondaryContent, (newVal) => {
+  if (activeFile.value && activeSecondaryFile.value && activeFile.value.id === activeSecondaryFile.value.id) {
+    if (editorContent.value !== newVal) {
+      editorContent.value = newVal
+      isDirty.value = isSecondaryDirty.value
+      isSaveState.value = isSecondarySaveState.value
+      nextTick(adjustTextareaHeight)
+    }
+  }
+})
+
 // 원고 내용 타이핑 변경 시 실시간 높이 조절
 watch(editorContent, () => {
   nextTick(adjustTextareaHeight)
+})
+
+watch(secondaryContent, () => {
+  nextTick(adjustSecondaryTextareaHeight)
 })
 
 // 저장 및 이동 승인
@@ -1266,12 +1995,37 @@ async function onDeleteNode() {
 
   await novelsStore.deleteNode(targetNodeToDelete.value.id)
 
+  // 좌측 메인 에디터에 삭제 대상 파일이 열려있으면 해제
   if (activeFile.value && activeFile.value.id === targetNodeToDelete.value.id) {
     activeFile.value = null
     editorContent.value = ''
   }
 
+  // 우측 보조 에디터에 삭제 대상 파일이 열려있으면 해제
+  if (activeSecondaryFile.value && activeSecondaryFile.value.id === targetNodeToDelete.value.id) {
+    activeSecondaryFile.value = null
+    secondaryContent.value = ''
+    isSecondaryTempFileActive.value = false
+  }
+
   deleteNodeModal.value = false
+}
+
+// 노드 위치 이동 처리
+async function onMoveNode({ nodeId, newParentId }) {
+  const success = await novelsStore.moveNode(nodeId, newParentId)
+  if (success) {
+    // 이동한 파일이 현재 메인 에디터나 보조 에디터에 열려있는 파일이라면 Git Path 재계산
+    if (activeFile.value && activeFile.value.id === nodeId) {
+      activeFileGitPath.value = novelsStore.calculateGitPath(nodeId)
+    }
+    if (activeSecondaryFile.value && activeSecondaryFile.value.id === nodeId) {
+      activeSecondaryFileGitPath.value = novelsStore.calculateGitPath(nodeId)
+    }
+    
+    // 동기화 대기 카운터 즉시 리프레시
+    await refreshUnsyncedCount()
+  }
 }
 
 // 13. 깃허브 연동 로그인 실행
@@ -1321,10 +2075,834 @@ async function createLocalBackup(fileId, content) {
   }
 }
 
+// === 듀얼 에디터(보조 에디터) 동작 제어 함수군 ===
+
+// 보조 에디터 파일 선택 처리
+async function onSelectFileSecondary(file) {
+  // 이미 우측 창에 수정 중인 내용이 있다면 저장 여부 확인
+  if (activeSecondaryFile.value && isSecondaryDirty.value) {
+    if (confirm('우측 창에 저장되지 않은 원고가 있습니다. 저장하시겠습니까?')) {
+      await saveSecondaryFileLocal()
+    } else {
+      isSecondaryDirty.value = false
+    }
+  }
+  
+  splitMode.value = true
+  await loadSecondaryFileContent(file)
+}
+
+// 보조 에디터 파일 로드
+async function loadSecondaryFileContent(file) {
+  isLoadingSecondaryFile.value = true
+  activeSecondaryFile.value = file
+  activeSecondaryFileGitPath.value = novelsStore.calculateGitPath(file.id)
+
+  let localData = await localStore.getNode(file.id)
+  if (localData && localData.syncStatus === 'remote_newer') {
+    try {
+      const remoteContent = await githubStore.getFileContentAtCommit(activeSecondaryFileGitPath.value)
+      localData.content = remoteContent
+      localData.syncStatus = 'synced'
+      await localStore.saveNode(localData)
+    } catch (e) {
+      alert('🚨 네트워크 오류로 클라우드 원고를 불러올 수 없습니다. 안전을 위해 빈 에디터 진입을 차단합니다.')
+      activeSecondaryFile.value = null
+      isLoadingSecondaryFile.value = false
+      return
+    }
+  }
+
+  secondaryContent.value = localData ? (localData.content || '') : ''
+  isSecondaryDirty.value = false
+  isSecondarySaveState.value = 'saved'
+  isLoadingSecondaryFile.value = false
+
+  // 보조 에디터 높이 조절
+  nextTick(adjustSecondaryTextareaHeight)
+}
+
+// 보조 에디터 타이핑 및 단축키 제어
+function onSecondaryEditorInput() {
+  isSecondaryDirty.value = true
+  isSecondarySaveState.value = 'unsaved'
+}
+
+function handleSecondaryKeyDown(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault()
+    saveSecondaryFileLocal()
+  }
+}
+
+// 보조 에디터 로컬 저장
+async function saveSecondaryFileLocal() {
+  if (!activeSecondaryFile.value) return
+  isSecondarySaveState.value = 'saving'
+
+  // 백업용 로컬 백업 세션 생성
+  await createLocalBackup(activeSecondaryFile.value.id, secondaryContent.value)
+
+  const updatedNode = {
+    ...activeSecondaryFile.value,
+    content: secondaryContent.value,
+    localModified: Date.now(),
+    syncStatus: 'local_unsynced'
+  }
+
+  await localStore.saveNode(updatedNode)
+
+  const idx = novelsStore.nodes.findIndex(n => n.id === updatedNode.id)
+  if (idx !== -1) {
+    novelsStore.nodes[idx] = updatedNode
+  }
+
+  activeSecondaryFile.value = updatedNode
+  isSecondaryDirty.value = false
+
+  // 로컬 저장 완료 후 카운터 즉시 갱신
+  await refreshUnsyncedCount()
+
+  setTimeout(() => {
+    isSecondarySaveState.value = 'saved'
+  }, 500)
+}
+
+// 분할 화면 토글 및 안전 닫기
+async function toggleSplitMode() {
+  if (splitMode.value) {
+    // 끄는 경우: 우측 창에 임시 파일이 열려있거나 수정 사항이 있으면 방어막 작동
+    if (isSecondaryTempFileActive.value) {
+      if (!confirm('우측 임시 원고 보기를 닫으시겠습니까? 저장하지 않은 내용은 사라집니다.')) {
+        return
+      }
+      isSecondaryTempFileActive.value = false
+      secondaryTempFileName.value = ''
+      secondaryContent.value = ''
+    } else if (activeSecondaryFile.value && isSecondaryDirty.value) {
+      if (confirm('우측 창에 저장되지 않은 원고가 있습니다. 저장하고 닫으시겠습니까?')) {
+        await saveSecondaryFileLocal()
+      } else {
+        isSecondaryDirty.value = false
+      }
+    }
+    splitMode.value = false
+    activeSecondaryFile.value = null
+    secondaryContent.value = ''
+  } else {
+    // 켜는 경우
+    splitMode.value = true
+    if (activeFile.value) {
+      await loadSecondaryFileContent(activeFile.value)
+    }
+  }
+}
+
+// 메인 에디터 닫기 및 안전 장치
+async function closeMainEditor() {
+  if (isTempFileActive.value) {
+    if (confirm('임시 원고 보기를 닫으시겠습니까? 저장하지 않은 내용은 사라집니다.')) {
+      isTempFileActive.value = false
+      tempFileName.value = ''
+      editorContent.value = ''
+    }
+    return
+  }
+
+  if (activeFile.value && isDirty.value) {
+    if (confirm('작성 중인 원고에 저장하지 않은 변경 사항이 있습니다. 저장하고 닫으시겠습니까?')) {
+      await saveFileLocal()
+    } else {
+      isDirty.value = false
+    }
+  }
+  activeFile.value = null
+  editorContent.value = ''
+}
+
+// === 드래그 앤 드롭 외부 파일 핸들러 (좌측 창) ===
+function onDragOverLeft(e) {
+  e.preventDefault()
+  if (!isMobile.value && selectedNovel.value) {
+    isDraggingLeft.value = true
+  }
+}
+
+function onDragLeaveLeft() {
+  isDraggingLeft.value = false
+}
+
+async function onDropLeft(e) {
+  e.preventDefault()
+  isDraggingLeft.value = false
+
+  if (isMobile.value || !selectedNovel.value) return
+
+  const files = e.dataTransfer.files
+  if (files.length > 0) {
+    const file = files[0]
+    if (file.name.endsWith('.md')) {
+      if (activeFile.value && isDirty.value) {
+        if (confirm('메인 창에 작성 중인 원고가 있습니다. 저장하시겠습니까?')) {
+          await saveFileLocal()
+        } else {
+          isDirty.value = false
+        }
+      }
+
+      const reader = new FileReader()
+      reader.onload = (event) => {
+        isTempFileActive.value = true
+        tempFileName.value = file.name.replace('.md', '')
+        editorContent.value = event.target.result
+        activeFile.value = null
+        
+        nextTick(adjustTextareaHeight)
+      }
+      reader.readAsText(file)
+    } else {
+      alert('⚠️ .md 형식의 마크다운 파일만 드롭할 수 있습니다.')
+    }
+  }
+}
+
+// === 드래그 앤 드롭 외부 파일 핸들러 (우측 창) ===
+function onDragOverRight(e) {
+  e.preventDefault()
+  if (!isMobile.value && selectedNovel.value) {
+    isDraggingRight.value = true
+  }
+}
+
+function onDragLeaveRight() {
+  isDraggingRight.value = false
+}
+
+async function onDropRight(e) {
+  e.preventDefault()
+  isDraggingRight.value = false
+
+  if (isMobile.value || !selectedNovel.value) return
+
+  const files = e.dataTransfer.files
+  if (files.length > 0) {
+    const file = files[0]
+    if (file.name.endsWith('.md')) {
+      if (activeSecondaryFile.value && isSecondaryDirty.value) {
+        if (confirm('우측 창에 작성 중인 원고가 있습니다. 저장하시겠습니까?')) {
+          await saveSecondaryFileLocal()
+        } else {
+          isSecondaryDirty.value = false
+        }
+      }
+
+      const reader = new FileReader()
+      reader.onload = (event) => {
+        isSecondaryTempFileActive.value = true
+        secondaryTempFileName.value = file.name.replace('.md', '')
+        secondaryContent.value = event.target.result
+        activeSecondaryFile.value = null
+        
+        splitMode.value = true
+        nextTick(adjustSecondaryTextareaHeight)
+      }
+      reader.readAsText(file)
+    } else {
+      alert('⚠️ .md 형식의 마크다운 파일만 드롭할 수 있습니다.')
+    }
+  }
+}
+
+// 임시 드롭 파일 저장 모달 오픈
+function openSaveDroppedFileModal(source) {
+  if (!selectedNovel.value) return
+  
+  droppedFileSource.value = source
+  tempFileName.value = source === 'left' ? tempFileName.value : secondaryTempFileName.value
+  
+  const chaptersFolder = novelsStore.nodes.find(
+    n => n.parentId === selectedNovel.value.id && n.name === 'Chapters'
+  )
+  targetFolderIdForDroppedFile.value = chaptersFolder ? chaptersFolder.id : ''
+  
+  saveDroppedFileModal.value = true
+}
+
+// 실제 저장 실행
+async function executeSaveDroppedFile() {
+  if (!tempFileName.value.trim() || !targetFolderIdForDroppedFile.value) {
+    alert('파일명과 저장할 위치를 지정해 주세요.')
+    return
+  }
+
+  const name = tempFileName.value.trim()
+  const parentFolder = novelsStore.nodes.find(n => n.id === targetFolderIdForDroppedFile.value)
+  if (!parentFolder) {
+    alert('올바른 저장 위치가 아닙니다.')
+    return
+  }
+  
+  const isLeft = droppedFileSource.value === 'left'
+  const contentToSave = isLeft ? editorContent.value : secondaryContent.value
+
+  const newNode = await novelsStore.createNode(
+    name,
+    parentFolder.id,
+    false,
+    parentFolder.isSetting,
+    contentToSave
+  )
+
+  if (newNode) {
+    if (isLeft) {
+      isTempFileActive.value = false
+      activeFile.value = newNode
+      activeFileGitPath.value = novelsStore.calculateGitPath(newNode.id)
+      isDirty.value = false
+      isSaveState.value = 'saved'
+    } else {
+      isSecondaryTempFileActive.value = false
+      activeSecondaryFile.value = newNode
+      activeSecondaryFileGitPath.value = novelsStore.calculateGitPath(newNode.id)
+      isSecondaryDirty.value = false
+      isSecondarySaveState.value = 'saved'
+    }
+    
+    saveDroppedFileModal.value = false
+    await refreshUnsyncedCount()
+    
+    alert(`🎉 '${name}.md' 파일이 성공적으로 소설에 추가되었습니다!`)
+  }
+}
+
+// === 폴더 임포트 제어 함수군 ===
+
+function openFolderImportModal() {
+  detectedFiles.value = []
+  folderImportMode.value = selectedNovel.value ? 'current' : 'new'
+  folderImportModal.value = true
+}
+
+function closeFolderImportModal() {
+  if (isImporting.value) return
+  folderImportModal.value = false
+  detectedFiles.value = []
+}
+
+function triggerFolderInput() {
+  if (folderInput.value) {
+    folderInput.value.click()
+  }
+}
+
+function onFolderSelected(e) {
+  const files = e.target.files
+  if (!files || files.length === 0) return
+
+  // .md 파일만 필터링해서 감지 목록 빌드
+  const mdFiles = Array.from(files).filter(f => f.name.endsWith('.md'))
+  detectedFiles.value = mdFiles.map(f => ({
+    file: f,
+    relativePath: f.webkitRelativePath
+  }))
+
+  if (mdFiles.length === 0) {
+    alert('⚠️ 선택한 폴더 내에 마크다운(.md) 원고 파일이 존재하지 않습니다.')
+  }
+}
+
+async function executeFolderImport() {
+  if (detectedFiles.value.length === 0) return
+  isImporting.value = true
+
+  try {
+    const fileList = detectedFiles.value.map(df => df.file)
+    await importFolderStructure(fileList, folderImportMode.value)
+    
+    alert(`🎉 총 ${fileList.length}개의 마크다운 원고가 성공적으로 임포트되었습니다!`)
+    folderImportModal.value = false
+  } catch (e) {
+    console.error('폴더 임포트 실패:', e)
+    alert('🚨 폴더 임포트 진행 중 오류가 발생했습니다: ' + e.message)
+  } finally {
+    isImporting.value = false
+    detectedFiles.value = []
+  }
+}
+
+// 폴더 구조 분석 및 노드 일괄 자동 생성 (재귀/캐싱 알고리즘)
+async function importFolderStructure(fileList, importMode) {
+  if (fileList.length === 0) return
+
+  // 첫 번째 파일의 상대 경로에서 최상위 폴더명 추출
+  const firstPath = fileList[0].webkitRelativePath
+  const pathSegments = firstPath.split('/')
+  const topFolderName = pathSegments[0]
+
+  let targetNovel = null
+  let rootParentId = null
+  const isSetting = activeTab.value === 'settings' // 현재 활성화된 탭 기준
+
+  if (importMode === 'new') {
+    // 1. 새 소설 생성
+    targetNovel = await novelsStore.createNovel(topFolderName)
+    await novelsStore.selectNovel(targetNovel)
+    const chaptersFolder = novelsStore.nodes.find(
+      n => n.parentId === targetNovel.id && n.name === 'Chapters'
+    )
+    rootParentId = chaptersFolder ? chaptersFolder.id : targetNovel.id
+  } else {
+    // 2. 현재 소설에 추가
+    if (!selectedNovel.value) {
+      alert('선택된 소설이 없습니다.')
+      return
+    }
+    targetNovel = selectedNovel.value
+    const chaptersFolder = novelsStore.nodes.find(
+      n => n.parentId === targetNovel.id && n.name === (isSetting ? 'Settings' : 'Chapters')
+    )
+    
+    // 현재 소설에 추가 시에는 업로드된 최상위 폴더 노드를 하나 생성해 그 하위에 이식
+    const newTopFolder = await novelsStore.createNode(
+      topFolderName,
+      chaptersFolder ? chaptersFolder.id : targetNovel.id,
+      true, // isFolder = true
+      isSetting
+    )
+    rootParentId = newTopFolder.id
+  }
+
+  // 폴더 노드 중복 생성 방지를 위한 캐시 맵
+  const folderCache = {}
+
+  for (const file of fileList) {
+    const relativePath = file.webkitRelativePath
+    const parts = relativePath.split('/')
+    
+    // 최상위 폴더명 제거
+    parts.shift() 
+
+    let currentParentId = rootParentId
+    let accumulatedPath = ''
+
+    // 중간 경로 폴더 노드들 순차 빌드
+    for (let i = 0; i < parts.length - 1; i++) {
+      const folderName = parts[i]
+      accumulatedPath = accumulatedPath ? `${accumulatedPath}/${folderName}` : folderName
+
+      if (!folderCache[accumulatedPath]) {
+        const newFolder = await novelsStore.createNode(
+          folderName,
+          currentParentId,
+          true, // isFolder = true
+          isSetting
+        )
+        folderCache[accumulatedPath] = newFolder.id
+      }
+      currentParentId = folderCache[accumulatedPath]
+    }
+
+    // 최종 파일 생성 및 내용 기입
+    const fileName = parts[parts.length - 1]
+    const fileContent = await readFileAsText(file)
+
+    await novelsStore.createNode(
+      fileName,
+      currentParentId,
+      false, // isFolder = false
+      isSetting,
+      fileContent
+    )
+  }
+
+  // 소설 상태 리프레시 및 동기화 카운트 갱신
+  selectedNovel.value = targetNovel
+  await novelsStore.selectNovel(targetNovel)
+  await refreshUnsyncedCount()
+}
+
+function readFileAsText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = (e) => resolve(e.target.result)
+    reader.onerror = (e) => reject(e)
+    reader.readAsText(file)
+  })
+}
+
+// === 전체 검색 및 치환 기능군 ===
+
+// 전체 본문 검색 실행
+async function performSearch() {
+  const query = searchQuery.value.trim()
+  if (!query) {
+    searchResults.value = []
+    return
+  }
+
+  isSearching.value = true
+  searchResults.value = []
+
+  try {
+    const results = []
+    // 폴더가 아닌 실제 파일들만 추출
+    const files = novelsStore.nodes.filter(n => !n.isFolder)
+
+    for (const file of files) {
+      const content = file.content || ''
+      let index = content.indexOf(query)
+
+      while (index !== -1) {
+        // 앞뒤로 한 줄 범위의 텍스트 추출 (스니펫)
+        const startLine = content.lastIndexOf('\n', index) + 1
+        let endLine = content.indexOf('\n', index)
+        if (endLine === -1) endLine = content.length
+
+        const lineContent = content.substring(startLine, endLine)
+        const gitPath = novelsStore.calculateGitPath(file.id)
+
+        results.push({
+          file: file,
+          index: index,
+          length: query.length,
+          lineContent: lineContent,
+          gitPath: gitPath.replace(`${selectedNovel.value.name}/`, '') // 소설명 제외
+        })
+
+        index = content.indexOf(query, index + 1)
+      }
+    }
+    searchResults.value = results
+  } catch (e) {
+    console.error('검색 오류:', e)
+  } finally {
+    isSearching.value = false
+  }
+}
+
+function clearSearch() {
+  searchQuery.value = ''
+  searchResults.value = []
+}
+
+// 검색어 하이라이팅 헬퍼 (XSS 방어 처리 후 mark 태그 주입)
+function highlightKeyword(text, keyword) {
+  if (!text || !keyword) return text
+  const escapedText = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+  
+  const regex = new RegExp(`(${keyword.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi')
+  return escapedText.replace(regex, '<mark style="background-color: rgba(156, 39, 176, 0.3); color: inherit; padding: 0 2px; border-radius: 2px;">$1</mark>')
+}
+
+// 검색 결과 클릭 시 에디터 로딩 및 특정 단어로 스크롤/포커싱
+async function goToSearchResult(result) {
+  // 1. 해당 파일 로드 (수정 중 방어막 작동)
+  await onSelectFile(result.file)
+
+  // 2. 에디터 렌더링 대기 후 포커스 및 스크롤 처리
+  // vue의 nextTick을 내부적으로 dynamic import 혹은 직접 실행
+  const { nextTick } = await import('vue')
+  nextTick(() => {
+    if (editorTextarea.value) {
+      const textarea = editorTextarea.value
+      textarea.focus()
+      
+      // 선택 영역 지정 (블록 씌우기)
+      textarea.setSelectionRange(result.index, result.index + result.length)
+
+      // 해당 캐럿 위치로 강제 스크롤
+      const textBefore = editorContent.value.substring(0, result.index)
+      const linesBefore = textBefore.split('\n').length
+      const approxLineHeight = 24 * (settingsStore.lineHeight || 1.8)
+      
+      // 스크롤 상위 div (pa-6 d-flex justify-center overflow-y-auto)를 찾음
+      const scrollContainer = textarea.closest('.overflow-y-auto')
+      if (scrollContainer) {
+        // 대략적인 위치 계산 후 이동 (5줄 위로 올려서 가독성 제공)
+        scrollContainer.scrollTop = Math.max(0, (linesBefore - 5) * approxLineHeight)
+      }
+    }
+  })
+}
+
+// 소설 전체 일괄 치환 실행
+async function executeReplaceAll() {
+  const query = searchQuery.value.trim()
+  const replace = replaceQuery.value
+  
+  if (!query) return
+  if (searchResults.value.length === 0) {
+    alert('치환할 검색 결과가 없습니다.')
+    return
+  }
+
+  if (!confirm(`⚠️ 정말로 소설 전체에서 '${query}' 단어를 '${replace}' 단어로 일괄 치환하시겠습니까?\n(총 ${searchResults.value.length}군데 수정 예정)`)) {
+    return
+  }
+
+  isSearching.value = true
+
+  try {
+    // 검색 결과가 있는 고유 파일 노드 목록 추출
+    const fileIds = [...new Set(searchResults.value.map(r => r.file.id))]
+    let totalUpdatedCount = 0
+
+    for (const fileId of fileIds) {
+      const dbNode = await localStore.getNode(fileId)
+      if (dbNode && dbNode.content) {
+        // 단어 치환
+        const originalContent = dbNode.content
+        const updatedContent = originalContent.replaceAll(query, replace)
+
+        if (originalContent !== updatedContent) {
+          dbNode.content = updatedContent
+          dbNode.localModified = Date.now()
+          dbNode.syncStatus = 'local_unsynced'
+
+          // DB 저장
+          await localStore.saveNode(dbNode)
+
+          // 스토어 메모리 갱신
+          const idx = novelsStore.nodes.findIndex(n => n.id === fileId)
+          if (idx !== -1) {
+            novelsStore.nodes.splice(idx, 1, { ...dbNode })
+          }
+
+          // 만약 현재 열려있는 메인/보조 에디터 파일이라면 내용 업데이트
+          if (activeFile.value && activeFile.value.id === fileId) {
+            editorContent.value = updatedContent
+            isDirty.value = false
+          }
+          if (activeSecondaryFile.value && activeSecondaryFile.value.id === fileId) {
+            secondaryContent.value = updatedContent
+            isSecondaryDirty.value = false
+          }
+
+          totalUpdatedCount++
+        }
+      }
+    }
+
+    alert(`🎉 총 ${totalUpdatedCount}개의 파일에서 일괄 치환이 완료되었습니다!`)
+    
+    // 검색 결과 리프레시
+    await performSearch()
+    await refreshUnsyncedCount()
+  } catch (e) {
+    console.error('일괄 치환 실패:', e)
+    alert('🚨 일괄 치환 중 오류가 발생했습니다: ' + e.message)
+  } finally {
+    isSearching.value = false
+  }
+}
+
+// === 파일 내 단일 로컬 검색 및 치환 기능군 ===
+
+function toggleLocalSearch(source) {
+  if (source === 'left') {
+    showLocalSearch.value = !showLocalSearch.value
+    if (showLocalSearch.value) {
+      localSearchQuery.value = ''
+      localSearchMatches.value = []
+      localSearchIndex.value = -1
+    }
+  } else {
+    showSecondaryLocalSearch.value = !showSecondaryLocalSearch.value
+    if (showSecondaryLocalSearch.value) {
+      secondaryLocalSearchQuery.value = ''
+      secondaryLocalSearchMatches.value = []
+      secondaryLocalSearchIndex.value = -1
+    }
+  }
+}
+
+function onLocalSearchInput(source) {
+  if (source === 'left') {
+    const query = localSearchQuery.value
+    if (!query) {
+      localSearchMatches.value = []
+      localSearchIndex.value = -1
+      return
+    }
+    
+    const content_text = editorContent.value || ''
+    const matches = []
+    let index = content_text.indexOf(query)
+    while (index !== -1) {
+      matches.push(index)
+      index = content_text.indexOf(query, index + 1)
+    }
+    localSearchMatches.value = matches
+    localSearchIndex.value = matches.length > 0 ? 0 : -1
+    
+    if (matches.length > 0) {
+      highlightLocalMatch('left')
+    }
+  } else {
+    const query = secondaryLocalSearchQuery.value
+    if (!query) {
+      secondaryLocalSearchMatches.value = []
+      secondaryLocalSearchIndex.value = -1
+      return
+    }
+    
+    const content_text = secondaryContent.value || ''
+    const matches = []
+    let index = content_text.indexOf(query)
+    while (index !== -1) {
+      matches.push(index)
+      index = content_text.indexOf(query, index + 1)
+    }
+    secondaryLocalSearchMatches.value = matches
+    secondaryLocalSearchIndex.value = matches.length > 0 ? 0 : -1
+    
+    if (matches.length > 0) {
+      highlightLocalMatch('right')
+    }
+  }
+}
+
+function highlightLocalMatch(source) {
+  const isLeft = source === 'left'
+  const textarea = isLeft ? editorTextarea.value : secondaryEditorTextarea.value
+  const matches = isLeft ? localSearchMatches.value : secondaryLocalSearchMatches.value
+  const idx = isLeft ? localSearchIndex.value : secondaryLocalSearchIndex.value
+  const query = isLeft ? localSearchQuery.value : secondaryLocalSearchQuery.value
+  const content_text = isLeft ? editorContent.value : secondaryContent.value
+
+  if (!textarea || matches.length === 0 || idx === -1) return
+
+  const targetIndex = matches[idx]
+  textarea.focus()
+  textarea.setSelectionRange(targetIndex, targetIndex + query.length)
+
+  const textBefore = content_text.substring(0, targetIndex)
+  const linesBefore = textBefore.split('\n').length
+  const approxLineHeight = 24 * (settingsStore.lineHeight || 1.8)
+
+  const scrollContainer = textarea.closest('.overflow-y-auto')
+  if (scrollContainer) {
+    scrollContainer.scrollTop = Math.max(0, (linesBefore - 5) * approxLineHeight)
+  }
+}
+
+function findNextMatch(source) {
+  if (source === 'left') {
+    if (localSearchMatches.value.length === 0) return
+    localSearchIndex.value = (localSearchIndex.value + 1) % localSearchMatches.value.length
+    highlightLocalMatch('left')
+  } else {
+    if (secondaryLocalSearchMatches.value.length === 0) return
+    secondaryLocalSearchIndex.value = (secondaryLocalSearchIndex.value + 1) % secondaryLocalSearchMatches.value.length
+    highlightLocalMatch('right')
+  }
+}
+
+function findPrevMatch(source) {
+  if (source === 'left') {
+    if (localSearchMatches.value.length === 0) return
+    localSearchIndex.value = (localSearchIndex.value - 1 + localSearchMatches.value.length) % localSearchMatches.value.length
+    highlightLocalMatch('left')
+  } else {
+    if (secondaryLocalSearchMatches.value.length === 0) return
+    secondaryLocalSearchIndex.value = (secondaryLocalSearchIndex.value - 1 + secondaryLocalSearchMatches.value.length) % secondaryLocalSearchMatches.value.length
+    highlightLocalMatch('right')
+  }
+}
+
+function replaceCurrentMatch(source) {
+  if (source === 'left') {
+    const idx = localSearchIndex.value
+    const matches = localSearchMatches.value
+    const query = localSearchQuery.value
+    const replace = localReplaceQuery.value
+
+    if (idx === -1 || matches.length === 0) return
+
+    const start = matches[idx]
+    const before = editorContent.value.substring(0, start)
+    const after = editorContent.value.substring(start + query.length)
+    
+    editorContent.value = before + replace + after
+    isDirty.value = true
+    onLocalSearchInput('left')
+  } else {
+    const idx = secondaryLocalSearchIndex.value
+    const matches = secondaryLocalSearchMatches.value
+    const query = secondaryLocalSearchQuery.value
+    const replace = secondaryLocalReplaceQuery.value
+
+    if (idx === -1 || matches.length === 0) return
+
+    const start = matches[idx]
+    const before = secondaryContent.value.substring(0, start)
+    const after = secondaryContent.value.substring(start + query.length)
+    
+    secondaryContent.value = before + replace + after
+    isSecondaryDirty.value = true
+    onLocalSearchInput('right')
+  }
+}
+
+function replaceAllLocalMatches(source) {
+  if (source === 'left') {
+    const query = localSearchQuery.value
+    const replace = localReplaceQuery.value
+
+    if (!query) return
+    if (localSearchMatches.value.length === 0) return
+
+    if (!confirm(`현재 파일 내의 모든 '${query}' 단어를 '${replace}' 단어로 일괄 치환하시겠습니까?`)) {
+      return
+    }
+
+    editorContent.value = editorContent.value.replaceAll(query, replace)
+    isDirty.value = true
+    onLocalSearchInput('left')
+  } else {
+    const query = secondaryLocalSearchQuery.value
+    const replace = secondaryLocalReplaceQuery.value
+
+    if (!query) return
+    if (secondaryLocalSearchMatches.value.length === 0) return
+
+    if (!confirm(`현재 보조 창 파일 내의 모든 '${query}' 단어를 '${replace}' 단어로 일괄 치환하시겠습니까?`)) {
+      return
+    }
+
+    secondaryContent.value = secondaryContent.value.replaceAll(query, replace)
+    isSecondaryDirty.value = true
+    onLocalSearchInput('right')
+  }
+}
+
 function formatDate(dateStr) {
   if (!dateStr) return ''
   const d = new Date(dateStr)
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 </script>
+
+<style>
+/* html, body, v-application의 전체 스크롤바를 원천 차단하여 겹침 방지 */
+html, body, .v-application {
+  height: 100vh !important;
+  overflow: hidden !important;
+}
+
+/* Vuetify v-main 영역의 스크롤을 완전히 격리하여 듀얼 에디터가 각자 스크롤되도록 고정 */
+.v-main {
+  height: 100vh !important;
+  overflow: hidden !important;
+}
+.v-main__wrap {
+  height: 100% !important;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+}
+</style>
 

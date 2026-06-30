@@ -55,8 +55,22 @@ export const useNovelsStore = defineStore('novels', () => {
     return newNovel
   }
 
-  // 2. 작가 임의의 하위 폴더 또는 파일 생성
-  async function createNode(name, parentId, isFolder, isSetting) {
+  // 소설 이름 변경
+  async function renameNovel(novelId, newName) {
+    const novel = novels.value.find(n => n.id === novelId)
+    if (!novel) return
+    
+    novel.name = newName
+    await localStore.saveNovels(novels.value)
+    
+    // 현재 선택된 소설 상태 갱신
+    if (currentNovel.value && currentNovel.value.id === novelId) {
+      currentNovel.value = { ...novel }
+    }
+  }
+
+  // 2. 작가 임의의 하위 폴더 또는 파일 생성 (본문 데이터 주입 지원)
+  async function createNode(name, parentId, isFolder, isSetting, content = '') {
     if (!currentNovel.value) return
 
     const node = {
@@ -66,7 +80,7 @@ export const useNovelsStore = defineStore('novels', () => {
       name: isFolder ? name : (name.endsWith('.md') ? name : name + '.md'), 
       isFolder,
       isSetting,
-      content: isFolder ? undefined : '',
+      content: isFolder ? undefined : content,
       localModified: Date.now(),
       syncStatus: 'local_unsynced'
     }
@@ -120,6 +134,48 @@ export const useNovelsStore = defineStore('novels', () => {
     return `${currentNovel.value.name}/${pathParts.join('/')}`
   }
 
+  // 6. 노드 위치 이동 (DND 트리 재정렬 및 일괄 이동 지원)
+  async function moveNode(nodeId, newParentId) {
+    if (nodeId === newParentId) return false
+
+    const node = nodes.value.find(n => n.id === nodeId)
+    const newParent = nodes.value.find(n => n.id === newParentId)
+    if (!node || !newParent) return false
+
+    // 1. Chapters ↔ Settings 교차 이동 차단 (동일 타입의 폴더로만 이동 가능)
+    if (node.isSetting !== newParent.isSetting) {
+      alert('⚠️ 원고는 원고 폴더로, 설정 정보는 설정 폴더로만 이동할 수 있습니다.')
+      return false
+    }
+
+    // 2. 순환 참조(자기 자신이나 자신의 하위 폴더로 이동) 방지 검증
+    let currentParent = newParent
+    while (currentParent) {
+      if (currentParent.id === nodeId) {
+        alert('⚠️ 자기 자신이나 하위 폴더로는 이동할 수 없습니다.')
+        return false
+      }
+      if (currentParent.parentId === currentNovel.value.id) break
+      currentParent = nodes.value.find(n => n.id === currentParent.parentId)
+    }
+
+    // 3. 부모 ID 변경 및 상태 마킹
+    node.parentId = newParentId
+    node.localModified = Date.now()
+    node.syncStatus = 'local_unsynced'
+
+    // 4. DB 및 메모리 갱신
+    await localStore.saveNode(node)
+    
+    // 메모리 갱신 (반응성 확보를 위해 복제 대입)
+    const idx = nodes.value.findIndex(n => n.id === nodeId)
+    if (idx !== -1) {
+      nodes.value.splice(idx, 1, { ...node })
+    }
+    
+    return true
+  }
+
   async function selectNovel(novel) {
     currentNovel.value = novel
     const allNodes = await localStore.getAllNodes()
@@ -128,6 +184,6 @@ export const useNovelsStore = defineStore('novels', () => {
 
   return {
     novels, currentNovel, nodes,
-    loadNovels, createNovel, createNode, deleteNode, renameNode, calculateGitPath, selectNovel
+    loadNovels, createNovel, renameNovel, createNode, deleteNode, renameNode, calculateGitPath, selectNovel, moveNode
   }
 })

@@ -9,9 +9,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const paragraphSpacing = ref(Number(localStorage.getItem('setting_para_spacing')) || 16)
   const padding = ref(Number(localStorage.getItem('setting_padding')) || 24)
   const editorWidth = ref(localStorage.getItem('setting_editor_width') || '720px')
+  const textColor = ref(localStorage.getItem('setting_text_color') || 'default')
 
   // 설정 변경 시 로컬 스토리지에 자동 백업
-  watch([theme, fontFamily, fontSize, lineHeight, paragraphSpacing, padding, editorWidth], () => {
+  watch([theme, fontFamily, fontSize, lineHeight, paragraphSpacing, padding, editorWidth, textColor], () => {
     localStorage.setItem('setting_theme', theme.value)
     localStorage.setItem('setting_font', fontFamily.value)
     localStorage.setItem('setting_font_size', String(fontSize.value))
@@ -19,6 +20,7 @@ export const useSettingsStore = defineStore('settings', () => {
     localStorage.setItem('setting_para_spacing', String(paragraphSpacing.value))
     localStorage.setItem('setting_padding', String(padding.value))
     localStorage.setItem('setting_editor_width', editorWidth.value)
+    localStorage.setItem('setting_text_color', textColor.value)
   })
 
   return {
@@ -28,6 +30,7 @@ export const useSettingsStore = defineStore('settings', () => {
     lineHeight,
     paragraphSpacing,
     padding,
-    editorWidth
+    editorWidth,
+    textColor
   }
 })

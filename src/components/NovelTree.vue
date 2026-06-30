@@ -12,9 +12,11 @@
         :node="rootNode"
         :all-nodes="nodes"
         @select-file="onSelectFile"
+        @select-file-secondary="onSelectFileSecondary"
         @create-click="onCreateClick"
         @rename-click="onRenameClick"
         @delete-click="onDeleteClick"
+        @move-node="onMoveNode"
       />
     </v-list>
   </div>
@@ -50,10 +52,18 @@ const rootNodes = computed(() => {
   return nodes.value.filter(n => n.parentId === parentFolder.id)
 })
 
-const emit = defineEmits(['select-file', 'create-node', 'rename-node', 'delete-node'])
+const emit = defineEmits(['select-file', 'select-file-secondary', 'create-node', 'rename-node', 'delete-node', 'move-node'])
 
 function onSelectFile(file) {
   emit('select-file', file)
+}
+
+function onSelectFileSecondary(file) {
+  emit('select-file-secondary', file)
+}
+
+function onMoveNode(payload) {
+  emit('move-node', payload)
 }
 
 function onCreateClick(parentFolder) {
