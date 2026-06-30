@@ -1,0 +1,167 @@
+/* 메인 에디터 본문 및 작성 영역 스타일 */
+.editor-container {
+  height: 100%;
+  width: 100%;
+}
+
+.editor-textarea {
+  width: 100%;
+  height: 100%;
+  border: none;
+  resize: none;
+  outline: none;
+  background-color: transparent;
+  transition: font-size 0.2s ease, line-height 0.2s ease, color 0.3s ease;
+}
+
+.editor-textarea:disabled {
+  color: #555555;
+  cursor: not-allowed;
+}
+
+/* ==========================================================
+   💾 툴바 전용 투명도 높은 Tonal 버튼 및 상태 칩 디자인 개편
+   ========================================================== */
+
+/* 1. 투명도 높은 Tonal 버튼 스타일 (추가 버튼의 투명하고 세련된 느낌과 일치) */
+#app .custom-tonal-btn {
+  font-weight: 600 !important;
+  border-radius: 6px !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease !important;
+  border: 1px solid transparent !important;
+}
+
+/* 💜 primary 컬러 Tonal (저장 버튼 - 테마별 매핑) */
+/* 1) 다크 테마 (.v-theme--dark) - 자주색 */
+.v-theme--dark .custom-tonal-btn.btn-primary {
+  background-color: rgba(156, 39, 176, 0.08) !important;
+}
+.v-theme--dark .custom-tonal-btn.btn-primary,
+.v-theme--dark .custom-tonal-btn.btn-primary .v-btn__content,
+.v-theme--dark .custom-tonal-btn.btn-primary .v-icon {
+  color: #9c27b0 !important;
+}
+.v-theme--dark .custom-tonal-btn.btn-primary:hover {
+  background-color: rgba(156, 39, 176, 0.16) !important;
+}
+
+/* 2) 라이트 테마 (.v-theme--light) - 딥 네이비 */
+.v-theme--light .custom-tonal-btn.btn-primary {
+  background-color: rgba(26, 35, 126, 0.08) !important;
+}
+.v-theme--light .custom-tonal-btn.btn-primary,
+.v-theme--light .custom-tonal-btn.btn-primary .v-btn__content,
+.v-theme--light .custom-tonal-btn.btn-primary .v-icon {
+  color: #1A237E !important;
+}
+.v-theme--light .custom-tonal-btn.btn-primary:hover {
+  background-color: rgba(26, 35, 126, 0.16) !important;
+}
+
+/* 3) 세피아 테마 (.v-theme--sepia) - 브라운 */
+.v-theme--sepia .custom-tonal-btn.btn-primary {
+  background-color: rgba(112, 93, 73, 0.08) !important;
+}
+.v-theme--sepia .custom-tonal-btn.btn-primary,
+.v-theme--sepia .custom-tonal-btn.btn-primary .v-btn__content,
+.v-theme--sepia .custom-tonal-btn.btn-primary .v-icon {
+  color: #705D49 !important;
+}
+.v-theme--sepia .custom-tonal-btn.btn-primary:hover {
+  background-color: rgba(112, 93, 73, 0.16) !important;
+}
+
+/* 🔵 버전 기록 조회 전용 파란색 Tonal 변환 (기능별 색상 차별화) */
+#app .custom-tonal-btn.btn-info {
+  background-color: rgba(33, 150, 243, 0.08) !important;
+}
+#app .custom-tonal-btn.btn-info,
+#app .custom-tonal-btn.btn-info .v-btn__content,
+#app .custom-tonal-btn.btn-info .v-icon {
+  color: #2196f3 !important;
+}
+
+#app .custom-tonal-btn.btn-info:hover {
+  background-color: rgba(33, 150, 243, 0.16) !important;
+}
+
+/* 라이트 테마일 때 파란색 시인성 보정 */
+.v-theme--light #app .custom-tonal-btn.btn-info,
+.v-theme--light #app .custom-tonal-btn.btn-info .v-btn__content,
+.v-theme--light #app .custom-tonal-btn.btn-info .v-icon {
+  color: #1976d2 !important;
+}
+.v-theme--light #app .custom-tonal-btn.btn-info {
+  background-color: rgba(25, 118, 210, 0.08) !important;
+}
+
+/* 세피아 테마일 때 파란색 시인성 보정 */
+.v-theme--sepia #app .custom-tonal-btn.btn-info,
+.v-theme--sepia #app .custom-tonal-btn.btn-info .v-btn__content,
+.v-theme--sepia #app .custom-tonal-btn.btn-info .v-icon {
+  color: #1565c0 !important;
+}
+.v-theme--sepia #app .custom-tonal-btn.btn-info {
+  background-color: rgba(21, 101, 192, 0.08) !important;
+}
+
+/* 🌲 툴바 내 파일 깃 경로 텍스트 가독성 최적화 */
+.custom-git-path-text {
+  font-size: 9px !important;
+  line-height: 1.1;
+  color: #888888 !important; /* 다크 모드용 조금 더 선명한 회색 */
+  opacity: 0.8;
+}
+
+.v-theme--light .custom-git-path-text {
+  color: #616161 !important; /* 라이트 모드용 짙은 회색으로 가독성 확보 */
+  opacity: 0.9;
+}
+
+.v-theme--sepia .custom-git-path-text {
+  color: #7d6e5a !important; /* 세피아 모드용 브라운 톤 회색 */
+  opacity: 0.9;
+}
+
+/* 2. 저장 상태 표시 칩 (불투명 캡슐형 배경을 주어 칩임을 명확히 구분) */
+#app .custom-status-chip {
+  font-weight: 700 !important;
+  border-radius: 50px !important; /* 완전한 알약 모양 */
+  padding: 0 10px !important;
+  height: 20px !important;
+  pointer-events: none !important; /* 마우스 호버 및 클릭 차단하여 읽기 전용 상태판임을 UX로 인지시킴 */
+}
+
+/* 다크 테마용 칩 (Vuetify의 .v-chip__underlay 강제 주입 차단) */
+.v-theme--dark .custom-status-chip,
+.v-theme--dark .custom-status-chip .v-chip__underlay {
+  background-color: #2c2c2c !important; 
+  color: #eeeeee !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+.v-theme--dark .custom-status-chip .v-icon {
+  color: #eeeeee !important;
+}
+
+/* 라이트 테마용 칩 (차분하고 옅은 그레이블루 톤으로 둥둥 떠 보이는 것 방지) */
+.v-theme--light .custom-status-chip,
+.v-theme--light .custom-status-chip .v-chip__underlay {
+  background-color: #eceff1 !important;
+  color: #37474f !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+.v-theme--light .custom-status-chip .v-icon {
+  color: #37474f !important;
+}
+
+/* 세피아 테마용 칩 (부드러운 세피아 종이 톤) */
+.v-theme--sepia .custom-status-chip,
+.v-theme--sepia .custom-status-chip .v-chip__underlay {
+  background-color: #e5dcc6 !important;
+  color: #5d4f3e !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+.v-theme--sepia .custom-status-chip .v-icon {
+  color: #5d4f3e !important;
+}
+

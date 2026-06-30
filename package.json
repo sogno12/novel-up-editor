@@ -1,0 +1,25 @@
+{
+  "name": "novel-up",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@mdi/font": "^7.4.47",
+    "@mdi/js": "^7.4.47",
+    "@octokit/rest": "^20.1.1",
+    "localforage": "^1.10.0",
+    "pinia": "^2.1.7",
+    "vue": "^3.4.21",
+    "vuetify": "^3.5.12"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.4",
+    "vite": "^5.1.4",
+    "vite-plugin-pwa": "^0.19.2"
+  }
+}

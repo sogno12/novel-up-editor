@@ -1,0 +1,256 @@
+/* 왼쪽 사이드바, 소설 트리, TreeNode 스타일 */
+.novel-tree-container {
+  overflow-y: auto;
+  max-height: calc(100vh - 220px);
+}
+
+/* 🌲 사이드바 내부의 모든 리스트 아이템 강제 컴팩트화 */
+#app .v-navigation-drawer .v-list-item {
+  min-height: 24px !important;
+  height: 24px !important;
+  padding-top: 0px !important;
+  padding-bottom: 0px !important;
+  padding-inline-start: 6px !important;
+  padding-inline-end: 6px !important;
+  margin-top: 1px !important;
+  margin-bottom: 1px !important;
+}
+
+/* 🌲 리스트 내부 텍스트 콘텐츠 영역 마진/패딩 제거 */
+#app .v-navigation-drawer .v-list-item__content {
+  padding-top: 0px !important;
+  padding-bottom: 0px !important;
+  align-self: center !important;
+}
+
+/* 🌲 리스트 글자 크기 11px로 초소형화 */
+#app .v-navigation-drawer .v-list-item-title {
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  font-weight: 500 !important;
+}
+
+/* 🌲 아이콘 크기 14px로 축소 */
+#app .v-navigation-drawer .v-icon {
+  font-size: 14px !important;
+  width: 14px !important;
+  height: 14px !important;
+}
+
+/* 🌲 아이콘과 텍스트 사이의 넓은 빈 공간(spacer) 제거 */
+#app .v-navigation-drawer .v-list-item__spacer {
+  display: none !important;
+}
+
+/* 🌲 아이콘과 텍스트 간격 극소화 (spacer 제거 후 붙는 간격 미세 조정) */
+#app .v-navigation-drawer .v-list-item__prepend {
+  margin-inline-end: 6px !important;
+}
+
+/* 🌲 중첩 깊이에 따른 강제 들여쓰기 적용 (Vuetify 고유 변수 우회 및 확실한 14px 계단 정렬) */
+/* 1단계 자식 */
+#app .v-navigation-drawer .v-list-group__items > .v-list-item,
+#app .v-navigation-drawer .v-list-group__items > .v-list-group > .v-list-item {
+  padding-inline-start: 20px !important; /* 기본패딩 6px + 14px 들여쓰기 */
+}
+/* 2단계 자식 */
+#app .v-navigation-drawer .v-list-group__items .v-list-group__items > .v-list-item,
+#app .v-navigation-drawer .v-list-group__items .v-list-group__items > .v-list-group > .v-list-item {
+  padding-inline-start: 34px !important; /* 20px + 14px 들여쓰기 */
+}
+/* 3단계 자식 */
+#app .v-navigation-drawer .v-list-group__items .v-list-group__items .v-list-group__items > .v-list-item {
+  padding-inline-start: 48px !important; /* 34px + 14px 들여쓰기 */
+}
+
+/* 🌲 노드 우측 조작 버튼(수정, 삭제, 추가) 크기 극소화 */
+#app .v-navigation-drawer .v-list-item__append .v-btn {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  padding: 0 !important;
+  margin-left: 1px !important;
+}
+
+#app .v-navigation-drawer .v-list-item__append .v-btn .v-icon {
+  font-size: 11px !important;
+}
+
+/* 🎫 커스텀 탭 스타일 (높이 30px 및 글자 11px 컴팩트화) */
+.custom-tabs {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  width: 100%;
+  min-height: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+}
+
+.custom-tab-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  color: #888888;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s ease;
+  outline: none;
+}
+
+.custom-tab-btn.active {
+  color: var(--v-theme-primary) !important;
+  border-bottom-color: var(--v-theme-primary) !important;
+}
+
+/* 라이트 테마일 때 하단 구분선 색상 최적화 */
+.v-theme--light .custom-tabs {
+  border-bottom-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+.v-theme--sepia .custom-tabs {
+  border-bottom-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+/* ⚙️ 소설 선택 드롭다운 28px 높이로 컴팩트 제압 (전역 CSS이므로 :deep 문법 배제!) */
+#app .compact-select {
+  font-size: 11px !important;
+}
+
+#app .compact-select .v-input__control {
+  min-height: 28px !important;
+  height: 28px !important;
+}
+
+#app .compact-select .v-field {
+  min-height: 28px !important;
+  height: 28px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+#app .compact-select .v-field__input,
+#app .compact-select .v-field__field,
+#app .compact-select .v-label {
+  font-size: 11px !important;
+  min-height: 28px !important;
+  height: 28px !important;
+  display: flex;
+  align-items: center;
+}
+
+/* ➕ 순수 HTML 커스텀 플러스 버튼 스타일 (Vuetify 컴포넌트 간섭 차단 및 칼높이 28px 고정) */
+.custom-plus-btn {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  max-width: 28px !important;
+  background-color: rgba(var(--v-theme-primary-rgb), 0.08) !important;
+  color: var(--v-theme-primary) !important;
+  border: none !important;
+  border-radius: 4px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  transition: background-color 0.2s ease, transform 0.1s ease !important;
+  margin: 0 0 0 4px !important;
+  padding: 0 !important;
+  line-height: 1 !important;
+}
+
+.custom-plus-btn:hover {
+  background-color: rgba(156, 39, 176, 0.2) !important;
+}
+
+.custom-plus-btn:active {
+  transform: scale(0.95) !important;
+}
+
+/* 드롭다운과 버튼을 감싸는 d-flex 컨테이너의 수직 정렬 강제 고정 */
+#app .v-navigation-drawer .d-flex.align-center {
+  align-items: center !important;
+  height: 28px !important; /* 부모 높이를 28px로 잠가 라인 이탈 방지 */
+}
+
+/* ⚙️ 텔레포트되어 열리는 드롭다운 선택 메뉴(Overlay) 컴팩트화 (28px 높이, 11px 글자) */
+.v-overlay-container .v-menu .v-list-item {
+  min-height: 26px !important;
+  height: 26px !important;
+  padding-top: 0px !important;
+  padding-bottom: 0px !important;
+  padding-inline-start: 8px !important;
+  padding-inline-end: 8px !important;
+}
+
+.v-overlay-container .v-menu .v-list-item-title {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+
+/* 마우스 호버 시에만 아이콘(수정/삭제 등) 표시되도록 제어 */
+#app .v-navigation-drawer .v-list-item .v-btn {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+#app .v-navigation-drawer .v-list-item:hover .v-btn {
+  opacity: 0.6;
+}
+
+#app .v-navigation-drawer .v-list-item .v-btn:hover {
+  opacity: 1;
+}
+
+/* 👤 하단 프로필 연동 계정 카드 호버 효과 */
+.user-profile-card {
+  transition: background-color 0.2s ease, border-color 0.2s ease !important;
+}
+
+.user-profile-card:hover {
+  background-color: rgba(156, 39, 176, 0.05) !important;
+  border-color: rgba(156, 39, 176, 0.2) !important;
+}
+
+/* 👤 프로필 컨텍스트 메뉴 컴팩트화 */
+.compact-menu-list {
+  padding: 4px 0 !important;
+  min-width: 120px !important;
+}
+
+.compact-menu-list .v-list-item {
+  min-height: 28px !important;
+  height: 28px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+.compact-menu-list .v-list-item-title {
+  font-size: 11px !important;
+}
+
+.compact-menu-list .v-list-item__prepend .v-icon {
+  font-size: 14px !important;
+  margin-inline-end: 8px !important;
+}
+
+/* 🛠️ 수정 대기 원고 목록 아이템 디자인 */
+.unsynced-file-item {
+  background-color: rgba(255, 193, 7, 0.04) !important;
+  min-height: 24px !important;
+  height: 24px !important;
+  transition: background-color 0.2s ease !important;
+}
+
+.unsynced-file-item:hover {
+  background-color: rgba(255, 193, 7, 0.12) !important;
+}
+
+.v-theme--light .unsynced-file-item {
+  background-color: rgba(245, 124, 0, 0.04) !important;
+}
+
+.v-theme--light .unsynced-file-item:hover {
+  background-color: rgba(245, 124, 0, 0.08) !important;
+}
+
