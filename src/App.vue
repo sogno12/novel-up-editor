@@ -16,19 +16,47 @@
             <v-icon icon="mdi-book-open-page-variant" color="primary" class="me-2" size="20" />
             <span class="text-subtitle-1 font-weight-bold text-primary font-outfit">Novel Up</span>
           </div>
-          <v-btn
-            icon
-            size="small"
-            variant="text"
-            color="primary"
-            :disabled="!githubStore.isAuthenticated || isSyncing"
-            :loading="isSyncing"
-            @click="openBackupConfirmModal"
-            title="클라우드 일괄 백업 (소설 전체)"
-            style="z-index: 10 !important;"
-          >
-            <v-icon size="20">mdi-cloud-upload</v-icon>
-          </v-btn>
+          <div class="d-flex align-center">
+            <!-- 폴더 임포트 버튼 (상단 이주) -->
+            <v-btn
+              icon
+              size="small"
+              variant="text"
+              color="primary"
+              @click="openFolderImportModal"
+              title="로컬 폴더 임포트"
+              style="z-index: 10 !important;"
+            >
+              <v-icon size="20">mdi-folder-upload</v-icon>
+            </v-btn>
+            <!-- 클라우드 가져오기 버튼 (상단 이주) -->
+            <v-btn
+              v-if="githubStore.isAuthenticated"
+              icon
+              size="small"
+              variant="text"
+              color="primary"
+              @click="openPullModal"
+              title="클라우드 소설 가져오기 (Fetch & Pull)"
+              style="z-index: 10 !important;"
+            >
+              <v-icon size="20">mdi-cloud-download-outline</v-icon>
+            </v-btn>
+            <!-- 모든 변경사항 백업 버튼 -->
+            <v-btn
+              icon
+              size="small"
+              variant="text"
+              color="primary"
+              :disabled="!githubStore.isAuthenticated || isSyncing"
+              :loading="isSyncing"
+              @click="openBackupConfirmModal"
+              title="클라우드 일괄 백업 (소설 전체)"
+              style="z-index: 10 !important;"
+            >
+              <v-icon size="20">mdi-cloud-upload</v-icon>
+            </v-btn>
+          </div>
         </div>
 
         <!-- 소설 선택 및 생성 (내부 라벨 제거 & 순수 HTML 버튼으로 오차 극복) -->
@@ -49,15 +77,12 @@
           <button v-if="selectedNovel" class="custom-plus-btn me-1" @click="openRenameNovelModal" title="소설 이름 변경">
             <v-icon icon="mdi-pencil" size="14" />
           </button>
-          <!-- 내보내기 버튼 추가 -->
+          <!-- 내보내기 버튼 -->
           <button v-if="selectedNovel" class="custom-plus-btn me-1" @click="exportModal = true" title="소설 내보내기">
             <v-icon icon="mdi-export" size="16" />
           </button>
-          <button class="custom-plus-btn me-1" @click="createNovelModal = true" title="새 소설 만들기">
+          <button class="custom-plus-btn" @click="createNovelModal = true" title="새 소설 만들기">
             <v-icon icon="mdi-plus" size="16" />
-          </button>
-          <button class="custom-plus-btn" @click="openFolderImportModal" title="폴더 임포트">
-            <v-icon icon="mdi-folder-upload" size="16" />
           </button>
         </div>
 
@@ -492,6 +517,17 @@
             <p class="text-caption mb-4 max-width-400" :style="{ color: themeStyles.textSecondary }">
               왼쪽 사이드바에서 소설을 선택하거나 새 소설을 만들어 집필을 시작해 보세요. 깃허브 연동을 통해 모든 원고를 안전하게 백업하고 복구할 수 있습니다.
             </p>
+            <!-- 깃허브 미인증 시 로그인 유도 버튼 제공 -->
+            <v-btn
+              v-if="!githubStore.isAuthenticated"
+              color="primary"
+              variant="elevated"
+              class="font-weight-bold px-6 rounded-lg mt-2"
+              prepend-icon="mdi-github"
+              @click="githubLoginModal = true"
+            >
+              GitHub 연동하여 시작하기
+            </v-btn>
           </div>
         </div>
 
@@ -929,6 +965,174 @@
         <v-card-actions class="pt-0">
           <v-spacer />
           <v-btn color="primary" variant="elevated" @click="settingsModal = false">설정 완료</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- 클라우드 소설 가져오기 모달 -->
+    <v-dialog v-model="pullModal" max-width="520" :persistent="isPulling">
+      <v-card class="pa-4 rounded-xl">
+        <v-card-title class="text-h6 font-weight-bold pb-2 d-flex align-center">
+          <v-icon icon="mdi-cloud-download-outline" class="me-2 text-primary" />
+          클라우드 소설 가져오기 (Fetch)
+        </v-card-title>
+        
+        <v-card-text class="pt-2">
+          <!-- 로딩중 (Fetch) -->
+          <div v-if="isFetchingRemote" class="d-flex flex-column align-center justify-center py-8">
+            <v-progress-circular indeterminate color="primary" class="mb-2" />
+            <span class="text-caption text-grey">클라우드 저장소에서 백업된 소설 탐색 중...</span>
+          </div>
+          
+          <!-- 긁어온 소설 목록 리스트 -->
+          <div v-else-if="!isPulling">
+            <p class="text-caption text-grey mb-2">GitHub 저장소에 안전하게 보존되어 있는 소설 목록입니다. 다운로드할 소설을 선택해 주세요.</p>
+            
+            <div v-if="remoteNovels.length > 0" class="pa-0">
+              <!-- 전체 선택 체크박스 바 -->
+              <div class="d-flex align-center justify-space-between border-b pb-2 mb-3">
+                <v-checkbox
+                  :model-value="selectedRemoteNovels.length === remoteNovels.length && remoteNovels.length > 0"
+                  indeterminate-icon="mdi-minus-box"
+                  :indeterminate="selectedRemoteNovels.length > 0 && selectedRemoteNovels.length < remoteNovels.length"
+                  label="전체 선택"
+                  hide-details
+                  density="compact"
+                  class="font-weight-bold text-caption"
+                  @click="toggleSelectAllRemoteNovels"
+                />
+                <span class="text-caption text-grey-darken-1 font-weight-bold">
+                  선택됨: {{ selectedRemoteNovels.length }} / {{ remoteNovels.length }}
+                </span>
+              </div>
+              
+              <div style="max-height: 280px; overflow-y: auto;">
+                <div
+                  v-for="item in remoteNovels"
+                  :key="item"
+                  class="px-3 py-2 border rounded-lg mb-2 d-flex align-center justify-space-between bg-white"
+                >
+                  <!-- 체크박스 및 제목 영역 -->
+                  <div class="d-flex align-center flex-grow-1" style="min-width: 0;">
+                    <v-checkbox
+                      v-model="selectedRemoteNovels"
+                      :value="item"
+                      hide-details
+                      density="compact"
+                      class="me-2 flex-shrink-0"
+                    />
+                    <v-icon icon="mdi-book-open-variant" color="primary" class="me-3 flex-shrink-0" />
+                    <div class="d-flex flex-column" style="min-width: 0;">
+                      <span class="text-subtitle-2 font-weight-bold text-truncate" style="max-width: 140px;" :title="item">{{ item }}</span>
+                      <div class="mt-1">
+                        <!-- 동기화 상태별 배지 표시 -->
+                        <v-chip
+                          v-if="remoteNovelsStatus[item] === 'synced'"
+                          size="x-small"
+                          color="success-lighten-4"
+                          variant="flat"
+                          class="text-success font-weight-bold"
+                        >
+                          최신 동기화됨
+                        </v-chip>
+                        <v-chip
+                          v-else-if="remoteNovelsStatus[item] === 'different'"
+                          size="x-small"
+                          color="warning-lighten-4"
+                          variant="flat"
+                          class="text-warning font-weight-bold"
+                        >
+                          원격과 내용 다름
+                        </v-chip>
+                        <v-chip
+                          v-else
+                          size="x-small"
+                          color="purple-lighten-5"
+                          variant="flat"
+                          class="text-purple font-weight-bold"
+                        >
+                          클라우드 전용
+                        </v-chip>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <!-- 개별 실행 버튼 -->
+                  <div class="flex-shrink-0 ms-2">
+                    <v-btn
+                      v-if="remoteNovelsStatus[item] === 'synced'"
+                      size="small"
+                      color="success"
+                      variant="flat"
+                      disabled
+                      class="font-weight-bold"
+                    >
+                      최신 상태
+                    </v-btn>
+                    <v-btn
+                      v-else-if="remoteNovelsStatus[item] === 'different'"
+                      size="small"
+                      color="warning"
+                      variant="elevated"
+                      class="font-weight-bold text-white"
+                      @click="pullNovelFromGithub(item)"
+                    >
+                      동기화
+                    </v-btn>
+                    <v-btn
+                      v-else
+                      size="small"
+                      color="primary"
+                      variant="elevated"
+                      class="font-weight-bold"
+                      @click="pullNovelFromGithub(item)"
+                    >
+                      가져오기
+                    </v-btn>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div v-else class="text-center py-8 text-grey text-caption">
+              <v-icon icon="mdi-alert-circle-outline" size="36" class="mb-2 text-grey-lighten-1" />
+              <div>백업된 소설을 찾을 수 없습니다.</div>
+            </div>
+          </div>
+          
+          <!-- 가져오기 진행중 (Pull) -->
+          <div v-else class="py-4">
+            <div class="d-flex align-center justify-between mb-2">
+              <span class="text-subtitle-2 font-weight-bold text-primary">{{ pullCurrentFileName }}</span>
+              <span class="text-caption text-grey font-weight-bold">
+                {{ pullProgressCurrent }} / {{ pullProgressMax }} 완료
+              </span>
+            </div>
+            <v-progress-linear
+              color="primary"
+              height="8"
+              rounded
+              :model-value="(pullProgressCurrent / (pullProgressMax || 1)) * 100"
+              striped
+              class="mb-3"
+            />
+            <p class="text-caption text-grey text-center">원고 본문 데이터를 클라우드에서 안전하게 다운로드하여 로컬 DB에 삽입 중입니다. 잠시만 기다려 주세요.</p>
+          </div>
+        </v-card-text>
+        
+        <v-card-actions class="pt-2 d-flex align-center">
+          <v-btn
+            v-if="!isPulling && remoteNovels.length > 0"
+            color="primary"
+            variant="flat"
+            class="font-weight-bold px-4"
+            :disabled="selectedRemoteNovels.length === 0"
+            @click="pullSelectedNovels"
+          >
+            선택한 {{ selectedRemoteNovels.length }}개 소설 가져오기
+          </v-btn>
+          <v-spacer />
+          <v-btn variant="text" :disabled="isPulling" @click="pullModal = false">닫기</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -2856,10 +3060,6 @@ function onLocalSearchInput(source) {
     }
     localSearchMatches.value = matches
     localSearchIndex.value = matches.length > 0 ? 0 : -1
-    
-    if (matches.length > 0) {
-      highlightLocalMatch('left')
-    }
   } else {
     const query = secondaryLocalSearchQuery.value
     if (!query) {
@@ -2877,10 +3077,6 @@ function onLocalSearchInput(source) {
     }
     secondaryLocalSearchMatches.value = matches
     secondaryLocalSearchIndex.value = matches.length > 0 ? 0 : -1
-    
-    if (matches.length > 0) {
-      highlightLocalMatch('right')
-    }
   }
 }
 
@@ -2997,6 +3193,544 @@ function replaceAllLocalMatches(source) {
     onLocalSearchInput('right')
   }
 }
+
+// === 소설 가져오기 (Pull / Fetch) 기능군 ===
+const pullModal = ref(false)
+const isFetchingRemote = ref(false)
+const isPulling = ref(false)
+const remoteNovels = ref([])
+const pullProgressMax = ref(0)
+const pullProgressCurrent = ref(0)
+const pullCurrentFileName = ref('')
+
+// Git Blob SHA-1 해시 계산 함수 (원격과 로컬 파일 내용 동일성 비교용)
+async function calculateGitBlobSha(text) {
+  const encoder = new TextEncoder()
+  const textBytes = encoder.encode(text || '')
+  const header = `blob ${textBytes.length}\0`
+  const headerBytes = encoder.encode(header)
+  
+  const blobBytes = new Uint8Array(headerBytes.length + textBytes.length)
+  blobBytes.set(headerBytes, 0)
+  blobBytes.set(textBytes, headerBytes.length)
+  
+  const hashBuffer = await crypto.subtle.digest('SHA-1', blobBytes)
+  const hashArray = Array.from(new Uint8Array(hashBuffer))
+  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+// 로컬 소설과 원격 소설의 내용 일치 여부 검사 함수
+async function checkNovelSyncStatus(novelName, rawTree) {
+  // 1. 동일 이름의 로컬 소설 찾기
+  const localNovel = novelsStore.novels.find(n => n.name === novelName)
+  if (!localNovel) return 'new' // 로컬에 없는 신규 소설
+  
+  try {
+    const localNodes = await localStore.getAllNodes()
+    const thisNovelNodes = localNodes.filter(n => n.novelId === localNovel.id)
+    
+    const remoteFiles = rawTree.filter(node => node.type === 'blob')
+    const localFiles = thisNovelNodes.filter(node => !node.isFolder)
+    
+    // 파일 개수가 다르면 불일치
+    if (remoteFiles.length !== localFiles.length) return 'different'
+    
+    // 원격 경로 ➡️ 로컬 노드 매핑 사전 구축
+    const nodeMap = new Map()
+    thisNovelNodes.forEach(node => nodeMap.set(node.id, node))
+    
+    // 로컬 노드의 상대 경로 계산 헬퍼
+    function getLocalNodePath(node) {
+      const pathSegments = []
+      let current = node
+      while (current) {
+        pathSegments.unshift(current.name)
+        current = current.parentId ? nodeMap.get(current.parentId) : null
+      }
+      return `${novelName}/${pathSegments.join('/')}`
+    }
+    
+    // 각 원격 파일과 로컬 파일 대조
+    for (const remoteFile of remoteFiles) {
+      // 경로가 일치하는 로컬 노드 검색
+      const matchingLocalNode = localFiles.find(node => getLocalNodePath(node) === remoteFile.path)
+      if (!matchingLocalNode) return 'different'
+      
+      // 내용 SHA 비교
+      const localSha = await calculateGitBlobSha(matchingLocalNode.content || '')
+      if (localSha !== remoteFile.sha) {
+        return 'different' // 해시가 다르면 내용이 변경된 것
+      }
+    }
+    
+    return 'synced' // 모든 파일의 경로와 내용이 완벽히 일치함
+  } catch (e) {
+    console.error('[Sync Check] 일치성 검사 실패:', e)
+    return 'different'
+  }
+}
+
+// 원격 소설들의 동기화 상태 맵 (화면 표시용)
+const remoteNovelsStatus = ref({})
+
+// 클라우드 소설 목록 탐색 (Fetch) 시 각 소설의 상태도 함께 조회
+// === 일괄 소설 가져오기 (Bulk Pull) 관련 변수 및 함수 ===
+const selectedRemoteNovels = ref([])
+
+// 전체 선택 토글 함수
+function toggleSelectAllRemoteNovels() {
+  if (selectedRemoteNovels.value.length === remoteNovels.value.length) {
+    selectedRemoteNovels.value = []
+  } else {
+    selectedRemoteNovels.value = [...remoteNovels.value]
+  }
+}
+
+// 일괄 소설 가져오기 (Bulk Pull 실행)
+async function pullSelectedNovels() {
+  if (selectedRemoteNovels.value.length === 0) return
+  
+  const count = selectedRemoteNovels.value.length
+  if (!confirm(`선택한 ${count}개의 소설을 클라우드로부터 일괄 동기화하시겠습니까?\n(이미 최신 상태인 소설은 자동으로 건너뜁니다.)`)) {
+    return
+  }
+  
+  isPulling.value = true
+  pullProgressCurrent.value = 0
+  pullProgressMax.value = 0
+  
+  try {
+    let successCount = 0
+    
+    for (let i = 0; i < count; i++) {
+      const name = selectedRemoteNovels.value[i]
+      pullCurrentFileName.value = `[${i + 1}/${count}] '${name}' 분석 중...`
+      
+      // 개별 pullNovelFromGithub 함수 호출 (일괄 처리용 인자 true 전달하여 알림/confirm 창 스킵)
+      const success = await pullNovelFromGithubInternal(name, true)
+      if (success) successCount++
+    }
+    
+    alert(`🎉 총 ${count}개 중 ${successCount}개 소설의 동기화 처리가 모두 완료되었습니다!`)
+    pullModal.value = false
+    selectedRemoteNovels.value = []
+  } catch (err) {
+    console.error('일괄 가져오기 중 오류 발생:', err)
+    alert('🚨 일괄 가져오기 진행 중 오류가 발생했습니다: ' + err.message)
+  } finally {
+    isPulling.value = false
+  }
+}
+
+// pullNovelFromGithub 함수의 내부 일괄처리 겸용 코어 함수
+async function pullNovelFromGithubInternal(novelName, isBulk = false) {
+  try {
+    const rawTree = await githubStore.fetchNovelTree(novelName)
+    const currentStatus = await checkNovelSyncStatus(novelName, rawTree)
+    
+    if (currentStatus === 'synced') {
+      if (!isBulk) {
+        alert(`ℹ️ '${novelName}' 소설은 이미 클라우드와 로컬의 내용이 100% 일치하는 최신 상태입니다.`);
+      }
+      return true
+    }
+    
+    const existingNovel = novelsStore.novels.find(n => n.name === novelName)
+    let newNovel;
+    const pathMap = new Map()
+    
+    if (!existingNovel) {
+      // 신규 가져오기
+      newNovel = await novelsStore.createNovel(novelName)
+      const newNovelNodes = novelsStore.nodes.filter(n => n.novelId === newNovel.id)
+      const localChaptersNode = newNovelNodes.find(n => n.name === 'Chapters' && n.isFolder)
+      const localSettingsNode = newNovelNodes.find(n => n.name === 'Settings' && n.isFolder)
+      
+      pathMap.set(novelName, newNovel.id)
+      if (localChaptersNode) pathMap.set(`${novelName}/Chapters`, localChaptersNode.id)
+      if (localSettingsNode) pathMap.set(`${novelName}/Settings`, localSettingsNode.id)
+      
+      const filesToDownload = rawTree.filter(node => node.type === 'blob')
+      pullProgressMax.value = filesToDownload.length
+      pullProgressCurrent.value = 0
+      
+      const sortedTree = [...rawTree].sort((a, b) => a.path.split('/').length - b.path.split('/').length)
+      
+      for (const node of sortedTree) {
+        const pathParts = node.path.split('/')
+        const nodeName = pathParts[pathParts.length - 1]
+        
+        if (node.path === `${novelName}/Chapters` || node.path === `${novelName}/Settings`) {
+          continue;
+        }
+        
+        const parentPath = pathParts.slice(0, pathParts.length - 1).join('/')
+        const localParentId = pathMap.get(parentPath) || newNovel.id
+        
+        const isFolder = node.type === 'tree'
+        const isSetting = node.path.startsWith(`${novelName}/Settings`)
+        
+        if (isFolder) {
+          const localNode = await novelsStore.createNode(nodeName, localParentId, true, isSetting)
+          pathMap.set(node.path, localNode.id)
+        } else {
+          pullCurrentFileName.value = `[${novelName}] ${nodeName} 다운로드 중...`
+          const fileContent = await githubStore.downloadFileRaw(node.path)
+          const localNode = await novelsStore.createNode(nodeName, localParentId, false, isSetting, fileContent)
+          pathMap.set(node.path, localNode.id)
+          
+          pullProgressCurrent.value++
+        }
+      }
+    } else {
+      // 파일 단위 스마트 동기화
+      if (!isBulk) {
+        if (!confirm(`'${novelName}' 소설을 파일 단위로 동기화하시겠습니까?\n` + 
+                     `- 원격에 새로 추가된 파일/폴더는 로컬에 자동 복구됩니다.\n` +
+                     `- 양쪽 내용이 충돌되는 파일은 기존 로컬 파일 옆에 '[파일명] (클라우드 복제).md' 로 안전하게 분기되어 생성됩니다.`)) {
+          return false
+        }
+      }
+      
+      newNovel = existingNovel
+      const localNodes = await localStore.getAllNodes()
+      const thisNovelNodes = localNodes.filter(n => n.novelId === newNovel.id)
+      
+      const nodeMap = new Map()
+      thisNovelNodes.forEach(node => nodeMap.set(node.id, node))
+      
+      function getLocalNodePath(node) {
+        const pathSegments = []
+        let current = node
+        while (current) {
+          pathSegments.unshift(current.name)
+          current = current.parentId ? nodeMap.get(current.parentId) : null
+        }
+        return `${novelName}/${pathSegments.join('/')}`
+      }
+      
+      pathMap.set(novelName, newNovel.id)
+      thisNovelNodes.forEach(node => {
+        const path = getLocalNodePath(node)
+        pathMap.set(path, node.id)
+      })
+      
+      const remoteFiles = rawTree.filter(node => node.type === 'blob')
+      let downloadCount = 0
+      
+      for (const rFile of remoteFiles) {
+        const localId = pathMap.get(rFile.path)
+        if (!localId) {
+          downloadCount++
+        } else {
+          const localNode = nodeMap.get(localId)
+          if (localNode) {
+            const localSha = await calculateGitBlobSha(localNode.content || '')
+            if (localSha !== rFile.sha) {
+              downloadCount++
+            }
+          }
+        }
+      }
+      
+      pullProgressMax.value = downloadCount
+      pullProgressCurrent.value = 0
+      
+      const sortedTree = [...rawTree].sort((a, b) => a.path.split('/').length - b.path.split('/').length)
+      
+      for (const node of sortedTree) {
+        const pathParts = node.path.split('/')
+        const nodeName = pathParts[pathParts.length - 1]
+        
+        if (node.path === `${novelName}/Chapters` || node.path === `${novelName}/Settings`) {
+          continue;
+        }
+        
+        const parentPath = pathParts.slice(0, pathParts.length - 1).join('/')
+        const localParentId = pathMap.get(parentPath) || newNovel.id
+        
+        const isFolder = node.type === 'tree'
+        const isSetting = node.path.startsWith(`${novelName}/Settings`)
+        const localNodeId = pathMap.get(node.path)
+        
+        if (isFolder) {
+          if (!localNodeId) {
+            const localNode = await novelsStore.createNode(nodeName, localParentId, true, isSetting)
+            pathMap.set(node.path, localNode.id)
+            nodeMap.set(localNode.id, localNode)
+          }
+        } else {
+          if (!localNodeId) {
+            pullCurrentFileName.value = `[${novelName}] 신규 ${nodeName} 다운로드 중...`
+            const fileContent = await githubStore.downloadFileRaw(node.path)
+            const localNode = await novelsStore.createNode(nodeName, localParentId, false, isSetting, fileContent)
+            pathMap.set(node.path, localNode.id)
+            nodeMap.set(localNode.id, localNode)
+            pullProgressCurrent.value++
+          } else {
+            const localNode = nodeMap.get(localNodeId)
+            if (localNode) {
+              const localSha = await calculateGitBlobSha(localNode.content || '')
+              if (localSha !== node.sha) {
+                const cleanName = nodeName.replace(/\.md$/i, '')
+                const cloneName = `${cleanName} (클라우드 복제).md`
+                
+                pullCurrentFileName.value = `[${novelName}] 수정본 ${nodeName} 분기 중...`
+                const fileContent = await githubStore.downloadFileRaw(node.path)
+                await novelsStore.createNode(cloneName, localParentId, false, isSetting, fileContent)
+                pullProgressCurrent.value++
+              }
+            }
+          }
+        }
+      }
+    }
+    
+    await novelsStore.selectNovel(newNovel)
+    return true
+  } catch (e) {
+    console.error(`[${novelName}] 동기화 중 에러:`, e)
+    return false
+  }
+}
+
+
+async function openPullModal() {
+  pullModal.value = true
+  isFetchingRemote.value = true
+  remoteNovels.value = []
+  remoteNovelsStatus.value = {}
+  selectedRemoteNovels.value = []
+  
+  try {
+    const list = await githubStore.fetchRemoteNovels()
+    remoteNovels.value = list
+    
+    // 각 소설별 일치 상태 비비동기 사전 조회 (HMR 및 레이아웃 갱신)
+    for (const name of list) {
+      try {
+        const rawTree = await githubStore.fetchNovelTree(name)
+        const status = await checkNovelSyncStatus(name, rawTree)
+        remoteNovelsStatus.value[name] = status
+      } catch (err) {
+        remoteNovelsStatus.value[name] = 'different'
+      }
+    }
+  } catch (e) {
+    console.error('원격 소설 페치 실패:', e)
+    alert('🚨 클라우드 소설 목록을 불러오지 못했습니다: ' + e.message)
+  } finally {
+    isFetchingRemote.value = false
+  }
+}
+
+
+// 특정 소설 클라우드로부터 안전하게 가져오기 (Pull - 옵션 3 고도화)
+// 특정 소설 클라우드로부터 안전하게 가져오기 (Pull - 파일 단위 스마트 분기 병합 방식)
+async function pullNovelFromGithub(novelName) {
+  if (isPulling.value) return
+  
+  isPulling.value = true
+  pullProgressCurrent.value = 0
+  pullProgressMax.value = 0
+  pullCurrentFileName.value = '원격 트리 분석 중...'
+
+  try {
+    // 1. 깃허브에서 원격 트리 조회
+    const rawTree = await githubStore.fetchNovelTree(novelName)
+    
+    // 2. 동기화 상태 실시간 검증
+    const currentStatus = await checkNovelSyncStatus(novelName, rawTree)
+    
+    if (currentStatus === 'synced') {
+      alert(`ℹ️ '${novelName}' 소설은 이미 클라우드와 로컬의 내용이 100% 일치하는 최신 상태입니다. 추가로 가져올 필요가 없습니다.`);
+      isPulling.value = false;
+      pullModal.value = false;
+      return;
+    }
+    
+    // 로컬에 해당 소설이 존재하는지 여부 확인
+    const existingNovel = novelsStore.novels.find(n => n.name === novelName)
+    let newNovel;
+    const pathMap = new Map()
+    
+    if (!existingNovel) {
+      // A. 로컬에 소설이 아예 없는 경우 ➡️ 새로 가져오기 진행
+      newNovel = await novelsStore.createNovel(novelName)
+      
+      const newNovelNodes = novelsStore.nodes.filter(n => n.novelId === newNovel.id)
+      const localChaptersNode = newNovelNodes.find(n => n.name === 'Chapters' && n.isFolder)
+      const localSettingsNode = newNovelNodes.find(n => n.name === 'Settings' && n.isFolder)
+      
+      pathMap.set(novelName, newNovel.id)
+      if (localChaptersNode) pathMap.set(`${novelName}/Chapters`, localChaptersNode.id)
+      if (localSettingsNode) pathMap.set(`${novelName}/Settings`, localSettingsNode.id)
+      
+      // 다운로드할 파일 목록 카운트 설정
+      const filesToDownload = rawTree.filter(node => node.type === 'blob')
+      pullProgressMax.value = filesToDownload.length
+      
+      // 경로 깊이 순 정렬
+      const sortedTree = [...rawTree].sort((a, b) => a.path.split('/').length - b.path.split('/').length)
+      
+      // 노드 생성 루프
+      for (const node of sortedTree) {
+        const pathParts = node.path.split('/')
+        const nodeName = pathParts[pathParts.length - 1]
+        
+        if (node.path === `${novelName}/Chapters` || node.path === `${novelName}/Settings`) {
+          continue;
+        }
+        
+        const parentPath = pathParts.slice(0, pathParts.length - 1).join('/')
+        const localParentId = pathMap.get(parentPath) || newNovel.id
+        
+        const isFolder = node.type === 'tree'
+        const isSetting = node.path.startsWith(`${novelName}/Settings`)
+        
+        if (isFolder) {
+          const localNode = await novelsStore.createNode(nodeName, localParentId, true, isSetting)
+          pathMap.set(node.path, localNode.id)
+        } else {
+          pullCurrentFileName.value = `${nodeName} 다운로드 중...`
+          const fileContent = await githubStore.downloadFileRaw(node.path)
+          const localNode = await novelsStore.createNode(nodeName, localParentId, false, isSetting, fileContent)
+          pathMap.set(node.path, localNode.id)
+          
+          pullProgressCurrent.value++
+        }
+      }
+    } else {
+      // B. 로컬에 동일 소설이 존재하는 경우 ➡️ [파일 단위 스마트 분기 동기화] 실행!
+      if (!confirm(`'${novelName}' 소설을 파일 단위로 동기화하시겠습니까?\n` + 
+                   `- 원격에 새로 추가된 파일/폴더는 로컬에 자동 복구됩니다.\n` +
+                   `- 양쪽 내용이 충돌되는 파일은 기존 로컬 파일 옆에 '[파일명] (클라우드 복제).md' 로 안전하게 분기되어 생성됩니다.`)) {
+        isPulling.value = false;
+        return;
+      }
+      
+      newNovel = existingNovel
+      
+      // 로컬 노드 전체 로드하여 경로 사전(pathMap) 구축
+      const localNodes = await localStore.getAllNodes()
+      const thisNovelNodes = localNodes.filter(n => n.novelId === newNovel.id)
+      
+      const nodeMap = new Map()
+      thisNovelNodes.forEach(node => nodeMap.set(node.id, node))
+      
+      // 상대 경로 계산 헬퍼 함수
+      function getLocalNodePath(node) {
+        const pathSegments = []
+        let current = node
+        while (current) {
+          pathSegments.unshift(current.name)
+          current = current.parentId ? nodeMap.get(current.parentId) : null
+        }
+        return `${novelName}/${pathSegments.join('/')}`
+      }
+      
+      // 경로 사전 구축
+      pathMap.set(novelName, newNovel.id)
+      thisNovelNodes.forEach(node => {
+        const path = getLocalNodePath(node)
+        pathMap.set(path, node.id)
+      })
+      
+      // 신규 파일 또는 변경된 파일 대상 다운로드 카운트 세기
+      const remoteFiles = rawTree.filter(node => node.type === 'blob')
+      let downloadCount = 0
+      
+      for (const rFile of remoteFiles) {
+        const localId = pathMap.get(rFile.path)
+        if (!localId) {
+          downloadCount++ // 신규 파일
+        } else {
+          const localNode = nodeMap.get(localId)
+          if (localNode) {
+            const localSha = await calculateGitBlobSha(localNode.content || '')
+            if (localSha !== rFile.sha) {
+              downloadCount++ // 변경된 파일
+            }
+          }
+        }
+      }
+      
+      pullProgressMax.value = downloadCount
+      
+      // 경로 깊이 순 정렬
+      const sortedTree = [...rawTree].sort((a, b) => a.path.split('/').length - b.path.split('/').length)
+      
+      // 파일 단위 동기화 루프
+      for (const node of sortedTree) {
+        const pathParts = node.path.split('/')
+        const nodeName = pathParts[pathParts.length - 1]
+        
+        if (node.path === `${novelName}/Chapters` || node.path === `${novelName}/Settings`) {
+          continue;
+        }
+        
+        const parentPath = pathParts.slice(0, pathParts.length - 1).join('/')
+        const localParentId = pathMap.get(parentPath) || newNovel.id
+        
+        const isFolder = node.type === 'tree'
+        const isSetting = node.path.startsWith(`${novelName}/Settings`)
+        const localNodeId = pathMap.get(node.path)
+        
+        if (isFolder) {
+          // 1) 폴더 노드인 경우
+          if (!localNodeId) {
+            // 로컬에 없는 폴더는 새로 생성
+            const localNode = await novelsStore.createNode(nodeName, localParentId, true, isSetting)
+            pathMap.set(node.path, localNode.id)
+            nodeMap.set(localNode.id, localNode)
+          }
+        } else {
+          // 2) 파일 노드인 경우
+          if (!localNodeId) {
+            // 로컬에 없는 신규 파일 ➡️ 원본 이름으로 새로 생성
+            pullCurrentFileName.value = `신규 파일 ${nodeName} 다운로드 중...`
+            const fileContent = await githubStore.downloadFileRaw(node.path)
+            const localNode = await novelsStore.createNode(nodeName, localParentId, false, isSetting, fileContent)
+            pathMap.set(node.path, localNode.id)
+            nodeMap.set(localNode.id, localNode)
+            pullProgressCurrent.value++
+          } else {
+            // 로컬에 이미 존재하는 파일 ➡️ 내용 해시 비교
+            const localNode = nodeMap.get(localNodeId)
+            if (localNode) {
+              const localSha = await calculateGitBlobSha(localNode.content || '')
+              
+              if (localSha !== node.sha) {
+                // 해시 불일치 (충돌) ➡️ [파일명] (클라우드 복제).md 이름으로 안전하게 분기 생성
+                const cleanName = nodeName.replace(/\.md$/i, '')
+                const cloneName = `${cleanName} (클라우드 복제).md`
+                
+                pullCurrentFileName.value = `수정본 ${nodeName} 분기 다운로드 중...`
+                const fileContent = await githubStore.downloadFileRaw(node.path)
+                
+                // 동일한 부모 폴더 아래에 복제 파일 노드 생성
+                await novelsStore.createNode(cloneName, localParentId, false, isSetting, fileContent)
+                pullProgressCurrent.value++
+              }
+            }
+          }
+        }
+      }
+    }
+    
+    // 6. 새로고침 및 선택 완료
+    await novelsStore.selectNovel(newNovel)
+    alert(`🎉 소설 '${targetNovelName}' 파일 동기화 복구가 완료되었습니다!`)
+    pullModal.value = false
+  } catch (err) {
+    console.error('소설 가져오기 실패:', err)
+    alert('🚨 소설 가져오기 중 오류가 발생했습니다: ' + err.message)
+  } finally {
+    isPulling.value = false
+  }
+}
+
+
 
 function formatDate(dateStr) {
   if (!dateStr) return ''

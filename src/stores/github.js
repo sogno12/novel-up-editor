@@ -130,6 +130,63 @@ export const useGithubStore = defineStore('github', () => {
     return decodeURIComponent(escape(atob(data.content)))
   }
 
+  // 깃허브 저장소 최상위에 보존된 소설 폴더 목록 조회 (Fetch)
+  async function fetchRemoteNovels() {
+    if (!octokit) await initOctokit()
+    try {
+      const { data } = await octokit.repos.getContent({
+        owner: owner.value,
+        repo: repoName.value,
+        path: ''
+      })
+      // 폴더 형태인 것들만 필터링하여 반환
+      return data.filter(item => item.type === 'dir').map(item => item.name)
+    } catch (e) {
+      console.error('[GitHub] 원격 소설 목록 조회 실패:', e)
+      return []
+    }
+  }
+
+  // 특정 소설의 전체 Git 트리 목록 조회
+  async function fetchNovelTree(novelName) {
+    if (!octokit) await initOctokit()
+    try {
+      // main 브랜치의 전체 트리를 재귀적으로 조회
+      const { data } = await octokit.git.getTree({
+        owner: owner.value,
+        repo: repoName.value,
+        tree_sha: 'main',
+        recursive: 'true'
+      })
+      
+      // 해당 소설 폴더 하위 경로만 필터링
+      const prefix = novelName + '/'
+      return data.tree.filter(node => node.path.startsWith(prefix))
+    } catch (e) {
+      console.error('[GitHub] 소설 트리 조회 실패:', e)
+      throw e
+    }
+  }
+
+  // 특정 파일의 최신 본문 원본 다운로드
+  async function downloadFileRaw(path) {
+    if (!octokit) await initOctokit()
+    try {
+      const { data } = await octokit.repos.getContent({
+        owner: owner.value,
+        repo: repoName.value,
+        path: path
+      })
+      if (data.content) {
+        return decodeURIComponent(escape(atob(data.content)))
+      }
+      return ''
+    } catch (e) {
+      console.error(`[GitHub] 파일 다운로드 실패 (${path}):`, e)
+      throw e
+    }
+  }
+
   function logout() {
     token.value = ''
     owner.value = ''
@@ -140,6 +197,7 @@ export const useGithubStore = defineStore('github', () => {
 
   return {
     token, repoName, owner, isAuthenticated,
-    initOctokit, commitFile, getFileHistory, getFileContentAtCommit, logout
+    initOctokit, commitFile, getFileHistory, getFileContentAtCommit, logout,
+    fetchRemoteNovels, fetchNovelTree, downloadFileRaw
   }
 })
