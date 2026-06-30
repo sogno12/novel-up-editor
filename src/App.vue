@@ -17,6 +17,18 @@
             <span class="text-subtitle-1 font-weight-bold text-primary font-outfit">Novel Up</span>
           </div>
           <div class="d-flex align-center">
+            <!-- 새 소설 만들기 버튼 (상단 이주) -->
+            <v-btn
+              icon
+              size="small"
+              variant="text"
+              color="primary"
+              @click="createNovelModal = true"
+              title="새 소설 만들기"
+              style="z-index: 10 !important;"
+            >
+              <v-icon size="20">mdi-plus</v-icon>
+            </v-btn>
             <!-- 폴더 임포트 버튼 (상단 이주) -->
             <v-btn
               icon
@@ -59,7 +71,7 @@
           </div>
         </div>
 
-        <!-- 소설 선택 및 생성 (내부 라벨 제거 & 순수 HTML 버튼으로 오차 극복) -->
+        <!-- 소설 선택 및 생성 (내부 라벨 제거 & 버튼 규격을 v-btn으로 통일하여 조밀하게 배열) -->
         <div class="d-flex align-center mb-3" style="height: 36px;">
           <v-select
             v-model="selectedNovel"
@@ -74,16 +86,44 @@
             class="me-1 compact-select"
             style="font-size: 12px !important;"
           />
-          <button v-if="selectedNovel" class="custom-plus-btn me-1" @click="openRenameNovelModal" title="소설 이름 변경">
-            <v-icon icon="mdi-pencil" size="14" />
-          </button>
-          <!-- 내보내기 버튼 -->
-          <button v-if="selectedNovel" class="custom-plus-btn me-1" @click="exportModal = true" title="소설 내보내기">
-            <v-icon icon="mdi-export" size="16" />
-          </button>
-          <button class="custom-plus-btn" @click="createNovelModal = true" title="새 소설 만들기">
-            <v-icon icon="mdi-plus" size="16" />
-          </button>
+          <div class="d-flex align-center flex-shrink-0">
+            <!-- 소설 이름 변경 -->
+            <v-btn
+              v-if="selectedNovel"
+              icon="mdi-pencil"
+              size="small"
+              variant="text"
+              color="grey-darken-1"
+              @click="openRenameNovelModal"
+              title="소설 이름 변경"
+              class="ma-0"
+              style="width: 28px !important; min-width: 28px !important; height: 28px !important;"
+            />
+            <!-- 소설 삭제 -->
+            <v-btn
+              v-if="selectedNovel"
+              icon="mdi-delete"
+              size="small"
+              variant="text"
+              color="error"
+              @click="confirmDeleteNovel"
+              title="소설 삭제"
+              class="ma-0"
+              style="width: 28px !important; min-width: 28px !important; height: 28px !important;"
+            />
+            <!-- 소설 내보내기 -->
+            <v-btn
+              v-if="selectedNovel"
+              icon="mdi-export"
+              size="small"
+              variant="text"
+              color="grey-darken-1"
+              @click="exportModal = true"
+              title="소설 내보내기"
+              class="ma-0"
+              style="width: 28px !important; min-width: 28px !important; height: 28px !important;"
+            />
+          </div>
         </div>
 
         <!-- 원고/설정집 탭 분리 UI (커스텀 디자인 적용으로 늘어남 버그 원천 차단) -->
@@ -1929,6 +1969,60 @@ function openRenameNovelModal() {
   renameNovelModal.value = true
 }
 
+// 소설 삭제 실행 및 자동 전환 (로컬 + 깃허브 연동 원격 동시 제거 지원)
+async function confirmDeleteNovel() {
+  if (!selectedNovel.value) return
+  
+  const name = selectedNovel.value.name
+  const isLinked = githubStore.isAuthenticated
+  
+  // 1단계: 로컬 소설 삭제 여부 확인
+  if (!confirm(`🚨 경고: 소설 '${name}'을 완전히 삭제하시겠습니까?\n\n이 소설에 속한 모든 원고 및 설정집이 영구 삭제되며, 이 작업은 취소할 수 없습니다.`)) {
+    return
+  }
+  
+  let deleteRemote = false
+  
+  // 2단계: 깃허브 연동 시 원격 백업본 동시 삭제 확인
+  if (isLinked) {
+    deleteRemote = confirm(
+      `☁️ 깃허브 클라우드 백업본도 함께 삭제하시겠습니까?\n\n` +
+      `[확인] ➡️ 깃허브 저장소에서 '${name}' 폴더와 원고를 즉시 완전 삭제합니다.\n` +
+      `[취소] ➡️ 로컬에서만 삭제하고, 깃허브 백업본은 보존합니다.`
+    )
+  }
+  
+  try {
+    // 3단계: 원격 삭제 진행 (실패하더라도 로컬 삭제는 방해받지 않도록 예외 처리 격리)
+    let remoteDeletedSuccessfully = false
+    if (isLinked && deleteRemote) {
+      console.log('[GitHub] 원격 소설 삭제 개시:', name)
+      try {
+        await githubStore.deleteNovelRemote(name)
+        remoteDeletedSuccessfully = true
+      } catch (remoteError) {
+        console.error('[GitHub] 원격 삭제 실패 (오프라인 등):', remoteError)
+        alert(`⚠️ 네트워크 연결이 불안정하여 깃허브 백업본을 삭제하지 못했습니다.\n(로컬 소설 삭제만 먼저 완료합니다. 원격 백업본은 나중에 연결이 복구되었을 때 직접 제거해 주세요.)`)
+      }
+    }
+    
+    // 4단계: 로컬 삭제 진행 (네트워크 상태와 무관하게 항상 성공 보장)
+    await novelsStore.deleteNovel(selectedNovel.value.id)
+    
+    if (isLinked && deleteRemote && remoteDeletedSuccessfully) {
+      alert(`🎉 소설 '${name}'이 성공적으로 삭제되었습니다. (GitHub 원격 백업본도 함께 소거되었습니다.)`)
+    } else {
+      alert(`🎉 소설 '${name}'이 로컬에서 성공적으로 삭제되었습니다.`)
+    }
+    
+    // 삭제 후 스토어의 현재 활성화된 소설로 selectedNovel 갱신
+    selectedNovel.value = novelsStore.currentNovel
+  } catch (e) {
+    console.error('소설 삭제 실패:', e)
+    alert('🚨 소설 삭제 중 오류가 발생했습니다: ' + e.message)
+  }
+}
+
 async function onRenameNovel() {
   if (!renameNovelNameInput.value.trim() || !selectedNovel.value) return
   const newName = renameNovelNameInput.value.trim()
@@ -2120,10 +2214,12 @@ async function executeBackup() {
   await onCommitPush()
 }
 
-// 깃허브 백업 (Commit & Push - 현재 소설 내 변경된 모든 파일 일괄 동기화)
+// 깃허브 백업 (Commit & Push - 현재 소설 내 변경된 모든 파일 일괄 동기화 및 유령 파일 정리)
 async function onCommitPush() {
   if (!selectedNovel.value) return
   
+  const currentNovelName = selectedNovel.value.name
+
   // 현재 작성 중인 파일이 있다면 우선 로컬에 저장
   if (activeFile.value && isDirty.value) {
     await saveFileLocal()
@@ -2134,35 +2230,69 @@ async function onCommitPush() {
   const currentNovelNodes = allDbNodes.filter(n => n.novelId === selectedNovel.value.id)
   const unsyncedFiles = currentNovelNodes.filter(n => !n.isFolder && n.syncStatus !== 'synced')
 
-  if (unsyncedFiles.length === 0) return
-
   isSyncing.value = true
   isSaveState.value = 'syncing'
 
   try {
-    const commitMessage = backupCommitMessage.value.trim() || `원고 일괄 업데이트 (${unsyncedFiles.length}개 파일) - ${new Date().toLocaleString()}`
+    const commitMessage = backupCommitMessage.value.trim() || `원고 일괄 업데이트 - ${new Date().toLocaleString()}`
     
-    // 순차적으로 미동기 파일들 업로드
-    for (const file of unsyncedFiles) {
-      const gitPath = novelsStore.calculateGitPath(file.id)
-      
-      // IndexedDB에서 최신 내용 로드
-      const dbNode = await localStore.getNode(file.id)
-      const contentToUpload = dbNode ? (dbNode.content || '') : ''
-
-      await githubStore.commitFile(gitPath, contentToUpload, commitMessage)
-
-      // 로컬 노드 상태 갱신
-      file.syncStatus = 'synced'
-      if (dbNode) {
-        dbNode.syncStatus = 'synced'
-        await localStore.saveNode(dbNode)
+    // ==========================================
+    // 💡 [원격 프루닝 - Remote Pruning] 도입
+    // 소설명, 폴더명, 파일명 변경 혹은 노드 삭제로 인해 원격에 남은 유령 파일 정리
+    // ==========================================
+    console.log('[Backup] 원격 트리 정비 및 프루닝 개시...')
+    const rawTree = await githubStore.fetchNovelTree(currentNovelName)
+    const remoteFiles = rawTree.filter(node => node.type === 'blob')
+    
+    // 로컬에 현재 실제로 살아있는 파일들의 최신 깃 경로 목록 구축
+    const localActivePaths = new Set()
+    const localFiles = currentNovelNodes.filter(n => !n.isFolder)
+    localFiles.forEach(file => {
+      try {
+        const gitPath = novelsStore.calculateGitPath(file.id)
+        localActivePaths.add(gitPath)
+      } catch (err) {
+        console.error('로컬 경로 연산 누락:', err)
       }
+    })
+    
+    // 원격에만 있고 로컬 활성 경로에는 없는 유령 파일(이름 변경 전 잔해 혹은 삭제본) 추출
+    const ghostFiles = remoteFiles.filter(rFile => !localActivePaths.has(rFile.path))
+    
+    if (ghostFiles.length > 0) {
+      console.log(`[Backup] 유령 파일 ${ghostFiles.length}개 감지. 원격 정리 시작...`)
+      for (const ghost of ghostFiles) {
+        try {
+          await githubStore.deleteFile(ghost.path, ghost.sha, `소설명/파일명 변경에 따른 잔해 정비: ${ghost.path}`)
+        } catch (delErr) {
+          console.error(`[Backup] 유령 파일 제거 실패 (${ghost.path}):`, delErr)
+        }
+      }
+    }
 
-      // 메모리 스토어 상태도 명시적으로 갱신 (splice를 써서 반응성 트리거)
-      const idx = novelsStore.nodes.findIndex(n => n.id === file.id)
-      if (idx !== -1) {
-        novelsStore.nodes.splice(idx, 1, { ...file, syncStatus: 'synced' })
+    // 순차적으로 미동기 파일들 업로드
+    if (unsyncedFiles.length > 0) {
+      for (const file of unsyncedFiles) {
+        const gitPath = novelsStore.calculateGitPath(file.id)
+        
+        // IndexedDB에서 최신 내용 로드
+        const dbNode = await localStore.getNode(file.id)
+        const contentToUpload = dbNode ? (dbNode.content || '') : ''
+
+        await githubStore.commitFile(gitPath, contentToUpload, commitMessage)
+
+        // 로컬 노드 상태 갱신
+        file.syncStatus = 'synced'
+        if (dbNode) {
+          dbNode.syncStatus = 'synced'
+          await localStore.saveNode(dbNode)
+        }
+
+        // 메모리 스토어 상태도 명시적으로 갱신 (splice를 써서 반응성 트리거)
+        const idx = novelsStore.nodes.findIndex(n => n.id === file.id)
+        if (idx !== -1) {
+          novelsStore.nodes.splice(idx, 1, { ...file, syncStatus: 'synced' })
+        }
       }
     }
 
@@ -2177,7 +2307,7 @@ async function onCommitPush() {
     // 백업 완료 후 카운터 즉시 갱신
     await refreshUnsyncedCount()
 
-    alert(`🎉 총 ${unsyncedFiles.length}개의 변경된 원고가 깃허브에 성공적으로 일괄 백업되었습니다!`)
+    alert(`🎉 깃허브 백업 및 동기화가 완료되었습니다!\n- 업로드 완료: ${unsyncedFiles.length}개 파일\n- 유령 잔해 소거: ${ghostFiles.length}개 파일`)
 
     if (historyDrawer.value) {
       await loadCommitHistory()
@@ -2190,6 +2320,7 @@ async function onCommitPush() {
     isSaveState.value = 'saved'
   }
 }
+
 
 // 7. 우측 버전 기록 서랍 토글
 async function toggleHistoryDrawer() {

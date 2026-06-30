@@ -55,6 +55,38 @@ export const useNovelsStore = defineStore('novels', () => {
     return newNovel
   }
 
+  // 소설 완전 삭제 (하위 모든 폴더/파일 노드 제거 포함)
+  async function deleteNovel(novelId) {
+    const novelIndex = novels.value.findIndex(n => n.id === novelId)
+    if (novelIndex === -1) return
+
+    // 1. 해당 소설에 속한 모든 노드 로컬 DB에서 삭제
+    const allDbNodes = await localStore.getAllNodes()
+    const thisNovelNodes = allDbNodes.filter(n => n.novelId === novelId)
+    for (const node of thisNovelNodes) {
+      await localStore.deleteNode(node.id)
+    }
+
+    // 2. 소설 목록에서 제거 및 로컬 저장소 백업
+    novels.value.splice(novelIndex, 1)
+    await localStore.saveNovels(novels.value)
+
+    // 3. 현재 삭제한 소설이 선택되어 있는 경우 타 소설로 강제 전환 처리
+    if (currentNovel.value && currentNovel.value.id === novelId) {
+      if (novels.value.length > 0) {
+        await selectNovel(novels.value[0])
+      } else {
+        currentNovel.value = null
+        nodes.value = []
+      }
+    } else {
+      // 노드 메모리 목록 리프레시
+      if (currentNovel.value) {
+        await selectNovel(currentNovel.value)
+      }
+    }
+  }
+
   // 소설 이름 변경
   async function renameNovel(novelId, newName) {
     const novel = novels.value.find(n => n.id === novelId)
@@ -184,6 +216,6 @@ export const useNovelsStore = defineStore('novels', () => {
 
   return {
     novels, currentNovel, nodes,
-    loadNovels, createNovel, renameNovel, createNode, deleteNode, renameNode, calculateGitPath, selectNovel, moveNode
+    loadNovels, createNovel, renameNovel, deleteNovel, createNode, deleteNode, renameNode, calculateGitPath, selectNovel, moveNode
   }
 })

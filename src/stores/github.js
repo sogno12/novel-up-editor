@@ -195,9 +195,44 @@ export const useGithubStore = defineStore('github', () => {
     octokit = null
   }
 
+  // 깃허브 원격 파일 단일 삭제
+  async function deleteFile(path, sha, message = '원고 삭제') {
+    if (!octokit) await initOctokit()
+    try {
+      await octokit.repos.deleteFile({
+        owner: owner.value,
+        repo: repoName.value,
+        path,
+        message,
+        sha
+      })
+      return true
+    } catch (e) {
+      console.error(`[GitHub] 파일 삭제 실패 (${path}):`, e)
+      throw e
+    }
+  }
+
+  // 원격 소설 폴더 전체 삭제 (하위 파일들을 전부 소거하여 빈 폴더를 자동 증발시킴)
+  async function deleteNovelRemote(novelName) {
+    if (!octokit) await initOctokit()
+    try {
+      const rawTree = await fetchNovelTree(novelName)
+      const filesToDelete = rawTree.filter(node => node.type === 'blob')
+      
+      for (const file of filesToDelete) {
+        await deleteFile(file.path, file.sha, `소설 '${novelName}' 삭제에 따른 원고 일괄 제거`)
+      }
+      return true
+    } catch (e) {
+      console.error(`[GitHub] 원격 소설 삭제 실패 (${novelName}):`, e)
+      throw e
+    }
+  }
+
   return {
     token, repoName, owner, isAuthenticated,
     initOctokit, commitFile, getFileHistory, getFileContentAtCommit, logout,
-    fetchRemoteNovels, fetchNovelTree, downloadFileRaw
+    fetchRemoteNovels, fetchNovelTree, downloadFileRaw, deleteFile, deleteNovelRemote
   }
 })
