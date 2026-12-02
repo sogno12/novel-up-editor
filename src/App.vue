@@ -4,7 +4,6 @@
     <v-navigation-drawer
       v-model="drawer"
       width="260"
-      permanent
       elevation="1"
       class="border-e-0"
       :style="sidebarStyle"
@@ -67,6 +66,18 @@
               style="z-index: 10 !important;"
             >
               <v-icon size="20">mdi-cloud-upload</v-icon>
+            </v-btn>
+            <!-- 사이드바 접기 버튼 -->
+            <v-btn
+              icon
+              size="small"
+              variant="text"
+              color="grey"
+              @click="drawer = false"
+              title="사이드바 접기"
+              style="z-index: 10 !important;"
+            >
+              <v-icon size="20">mdi-chevron-left</v-icon>
             </v-btn>
           </div>
         </div>
@@ -377,6 +388,17 @@
           <div v-if="activeFile || isTempFileActive" class="d-flex flex-column" style="height: 100%; maxHeight: 100%; overflow: hidden;">
             <!-- 에디터 상단 툴바 -->
             <v-toolbar flat border class="px-3" height="44" :style="isTempFileActive ? { backgroundColor: 'rgba(255, 152, 0, 0.1)', borderColor: 'rgba(255, 152, 0, 0.3)' } : toolbarStyle">
+              <!-- 사이드바 열기 버튼 (사이드바가 닫혔을 때만 표시) -->
+              <v-btn
+                v-if="!drawer"
+                icon="mdi-menu"
+                size="small"
+                variant="text"
+                color="grey"
+                class="me-2"
+                @click="drawer = true"
+                title="사이드바 열기"
+              />
               <div class="d-flex flex-column justify-center">
                 <span class="custom-git-path-text">{{ isTempFileActive ? '외부 임시 원고 파일' : activeFileGitPath }}</span>
                 <div class="d-flex align-center mt-1">
@@ -551,7 +573,18 @@
           </div>
 
           <!-- 활성화된 파일이 없을 때의 웰컴 스크린 (v-else 적용으로 중복 노출 차단) -->
-          <div v-else class="d-flex flex-column align-center justify-center fill-height text-center pa-6">
+          <div v-else class="d-flex flex-column align-center justify-center fill-height text-center pa-6 position-relative">
+            <!-- 사이드바 열기 버튼 (사이드바가 닫혔을 때만 표시) -->
+            <v-btn
+              v-if="!drawer"
+              icon="mdi-menu"
+              size="small"
+              variant="tonal"
+              color="grey"
+              style="position: absolute; top: 12px; left: 12px;"
+              @click="drawer = true"
+              title="사이드바 열기"
+            />
             <v-icon icon="mdi-book-open-page-variant" size="60" color="grey-darken-2" class="mb-3" />
             <h2 class="text-subtitle-1 font-weight-bold mb-2 font-outfit" :style="{ color: themeStyles.text }">Novel Up 에 오신 것을 환영합니다</h2>
             <p class="text-caption mb-4 max-width-400" :style="{ color: themeStyles.textSecondary }">
@@ -1586,7 +1619,8 @@ const localStore = useLocalStore()
 const settingsStore = useSettingsStore()
 
 // 2. UI 레이아웃 및 내비게이션 상태 변수 (로그인 상태에 따라 초기값 설정)
-const drawer = ref(githubStore.isAuthenticated)
+// 모바일에서는 열린 상태로 시작(오버레이 동작), 데스크톱에서는 인증 상태에 따라 결정
+const drawer = ref(true)
 const historyDrawer = ref(false)
 const activeTab = ref('chapters') // 'chapters' 또는 'settings'
 
@@ -1705,6 +1739,18 @@ const isSyncing = ref(false)
 // 모바일 크기 감지 (Vuetify 브레이크포인트 연동)
 const { xs, sm } = useDisplay()
 const isMobile = computed(() => xs.value || sm.value)
+
+// 화면 크기 변화에 따른 사이드바 자동 제어
+// 모바일 크기로 전환 시 사이드바 열림(오버레이 모드), 데스크톱으로 전환 시 인증 상태이면 열림
+watch(isMobile, (newIsMobile) => {
+  if (newIsMobile) {
+    drawer.value = true  // 모바일에서는 사이드바가 오버레이로 뜨 열림
+  } else {
+    if (githubStore.isAuthenticated) {
+      drawer.value = true
+    }
+  }
+})
 
 // 드래그 앤 드롭 상태 변수
 const isDraggingLeft = ref(false)

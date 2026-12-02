@@ -47,23 +47,60 @@ export const useGithubStore = defineStore('github', () => {
     if (!octokit) return
     try {
       // 1. 저장소 존재 여부 확인
-      await octokit.repos.get({
+      const { data: repoData } = await octokit.repos.get({
         owner: owner.value,
         repo: repoName.value
       })
       console.log(`[GitHub] 기존 저장소 연결 성공: ${owner.value}/${repoName.value}`)
+
+      // 2. 저장소는 있지만 커밋이 전혀 없는 경우(수동 생성 등) → 초기 커밋 보장
+      if (repoData.size === 0) {
+        await ensureInitialCommit()
+      }
     } catch (e) {
       if (e.status === 404) {
-        // 2. 없는 경우 비공개 저장소로 자동 생성
+        // 3. 없는 경우 비공개 저장소로 자동 생성
         console.log(`[GitHub] 저장소가 없어 새로 생성합니다: ${repoName.value}`)
         await octokit.repos.createForAuthenticatedUser({
           name: repoName.value,
           private: true, // 🔒 완벽한 비공개 보장
           description: 'Novel Up 소설 백업 저장소'
         })
+        // 4. 신규 생성 직후 main 브랜치 확정을 위한 초기 커밋 생성
+        await ensureInitialCommit()
       } else {
         throw e
       }
+    }
+  }
+
+  // main 브랜치가 없는 빈 저장소에 README.md 초기 커밋을 생성하여 브랜치를 확정
+  async function ensureInitialCommit() {
+    try {
+      // 이미 main이 있는지 확인
+      await octokit.repos.getBranch({
+        owner: owner.value,
+        repo: repoName.value,
+        branch: 'main'
+      })
+      console.log('[GitHub] main 브랜치 이미 존재 — 초기 커밋 불필요')
+    } catch (branchErr) {
+      if (branchErr.status === 404) {
+        // main 브랜치가 없으면 README.md 커밋으로 생성
+        console.log('[GitHub] main 브랜치 없음 → README.md 초기 커밋 생성')
+        const readmeContent = btoa(unescape(encodeURIComponent(
+          '# Novel Up 백업 저장소\n\nNovel Up 에디터에서 자동 생성된 소설 백업 저장소입니다.\n'
+        )))
+        await octokit.repos.createOrUpdateFileContents({
+          owner: owner.value,
+          repo: repoName.value,
+          path: 'README.md',
+          message: '🎉 Novel Up: 저장소 초기화',
+          content: readmeContent
+        })
+        console.log('[GitHub] 초기 커밋(main 브랜치) 생성 완료')
+      }
+      // 그 외 에러는 조용히 무시 (백업 자체는 계속 진행)
     }
   }
 
@@ -163,6 +200,13 @@ export const useGithubStore = defineStore('github', () => {
       const prefix = novelName + '/'
       return data.tree.filter(node => node.path.startsWith(prefix))
     } catch (e) {
+      // 저장소가 완전히 비어있는 경우 (첫 백업 전, 커밋이 하나도 없는 상태)
+      // GitHub API는 409 "Git Repository is empty" 오류를 반환함.
+      // 이 경우 원격에 유령 파일이 존재할 수 없으므로 빈 배열을 반환하여 정상 백업을 진행시킴.
+      if (e.status === 409 || (e.message && e.message.includes('Git Repository is empty'))) {
+        console.log('[GitHub] 저장소가 비어있습니다 (첫 백업). 원격 트리는 빈 상태로 처리합니다.')
+        return []
+      }
       console.error('[GitHub] 소설 트리 조회 실패:', e)
       throw e
     }
